@@ -59,7 +59,9 @@ composer require waffle-commons/auth
   starts with `$` or a `{SCHEME}` prefix (`{SSHA}`, `{CRYPT}`, …), or has the DES crypt(3) shape
   (13 characters, or 20 starting with `_`, from `./0-9A-Za-z`), is always a password hash, never an opaque
   token, so an opaque token must not start with `$` or `{…}`. A hash format `BasicAuthenticator` does not
-  verify (yescrypt `$y$`, scrypt `$7$`, DES, any `{SCHEME}` value, …) never authenticates; a bcrypt cost outside 4–31 aborts
+  verify (yescrypt `$y$`, scrypt `$7$`, DES, any `{SCHEME}` value, …) never authenticates; a bcrypt cost outside 4–31, or an Argon2
+  memory, time or thread cost outside the range `password_hash()` accepts (memory 8 KiB per lane to
+  2^32 − 1 KiB, time 1 to 2^32 − 1, threads 1 to 2^24 − 1, each a plain decimal number), aborts
   construction (`InvalidCredentialConfigurationException`).
 - **Fail-closed boot:** missing/empty/short (< 32 bytes) `WAFFLE_AUTH_SECRET` ⇒
   `MissingAuthSecretException` aborts the kernel.

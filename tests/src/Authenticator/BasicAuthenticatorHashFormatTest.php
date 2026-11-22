@@ -108,6 +108,20 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
         yield 'bcrypt cost 03' => [['ada' => '$2b$03$' . substr($bcrypt, 7)]];
         yield 'a later bcrypt cost 32' => [['ada' => $bcrypt, 'bob' => '$2y$32$' . substr($bcrypt, 7)]];
         yield 'argon2id memory below range' => [['ada' => '$argon2id$v=19$m=1,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo']];
+        yield 'argon2id 20-digit memory' => [['ada' => self::argon2('m=99999999999999999999,t=1,p=1')]];
+        yield 'argon2id memory above 2^32 - 1' => [['ada' => self::argon2('m=4294967296,t=1,p=1')]];
+        yield 'argon2id time above 2^32 - 1' => [['ada' => self::argon2('m=65536,t=4294967296,p=1')]];
+        yield 'argon2id 20-digit time' => [['ada' => self::argon2('m=65536,t=99999999999999999999,p=1')]];
+        yield 'argon2id threads above 2^24 - 1' => [['ada' => self::argon2('m=65536,t=1,p=16777216')]];
+        yield 'argon2id 20-digit threads' => [['ada' => self::argon2('m=65536,t=1,p=99999999999999999999')]];
+        yield 'argon2i 20-digit memory' => [[
+            'ada' => '$argon2i$v=19$m=99999999999999999999,t=1,p=1$c2FsdHNhbHQ$aGFzaA',
+        ]];
+        yield 'argon2id signed memory' => [['ada' => self::argon2('m=+65536,t=1,p=1')]];
+        yield 'a later argon2id 20-digit memory' => [[
+            'ada' => password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 4]),
+            'bob' => self::argon2('m=99999999999999999999,t=1,p=1'),
+        ]];
     }
 
     /**
@@ -242,6 +256,11 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
         }
 
         return $match[1] ?? '';
+    }
+
+    private static function argon2(string $parameters): string
+    {
+        return '$argon2id$v=19$' . $parameters . '$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo';
     }
 
     private static function request(string $user, #[\SensitiveParameter] string $password): FakeServerRequest

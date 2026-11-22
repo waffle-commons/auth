@@ -33,9 +33,11 @@ use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
  * must therefore not start with `$` or `{…}` nor have that shape. Supported hashes
  * are those `password_hash()` writes plus bcrypt `$2a$`/`$2b$`/`$2x$`,
  * MD5-crypt `$1$`, SHA-256-crypt `$5$` and SHA-512-crypt `$6$`. Any other hash
- * (yescrypt `$y$`, scrypt `$7$`, DES, any `{SCHEME}` value, …) fails closed: it never authenticates,
- * and is never compared as a token. A hash whose parameters are out of range
- * (a bcrypt cost outside 4–31) aborts construction with an
+ * (yescrypt `$y$`, scrypt `$7$`, DES, any `{SCHEME}` value, …) fails closed:
+ * it never authenticates, and is never compared as a token. A hash whose
+ * parameters are out of range (a bcrypt cost outside 4–31; an Argon2 memory,
+ * time or thread cost that is not a plain decimal number within the range
+ * `password_hash()` accepts) aborts construction with an
  * {@see InvalidCredentialConfigurationException}.
  */
 final readonly class BasicAuthenticator implements AuthenticatorInterface
@@ -70,8 +72,18 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
 
     private const int BCRYPT_MAX_COST = 31;
 
-    /** libargon2 minimums: 8 KiB of memory per lane, at most 2^24 - 1 lanes. */
+    /** The canonical Argon2 parameter segment, each cost a run of decimal digits. */
+    private const string ARGON2_PARAMETERS_PATTERN = '/^\$argon2id?\$v=\d+\$m=(\d+),t=(\d+),p=(\d+)\$/';
+
+    /**
+     * The ranges `password_hash()` accepts on 64-bit (libargon2 limits): memory
+     * from 8 KiB per lane to 2^32 - 1 KiB, time 1 to 2^32 - 1, lanes 1 to 2^24 - 1.
+     */
     private const int ARGON2_MIN_MEMORY_PER_THREAD = 8;
+
+    private const int ARGON2_MAX_MEMORY = 0xFF_FF_FF_FF;
+
+    private const int ARGON2_MAX_TIME = 0xFF_FF_FF_FF;
 
     private const int ARGON2_MAX_THREADS = 0xFF_FF_FF;
 
@@ -270,7 +282,8 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      * hash whose parameters its algorithm does not accept.
      *
      * @throws InvalidCredentialConfigurationException A bcrypt cost outside 4–31,
-     *         or Argon2 costs below the library minimums.
+     *         or an Argon2 value whose memory, time or thread cost is not a plain
+     *         decimal number within the library range.
      */
     private static function assertUsableParameters(int|string $username, #[\SensitiveParameter] string $known): void
     {
@@ -290,23 +303,50 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
             return;
         }
 
-        $memory = $info['options']['memory_cost'] ?? 0;
-        $time = $info['options']['time_cost'] ?? 0;
-        $threads = $info['options']['threads'] ?? 0;
+        // Parsed from the string, never from password_get_info(): its integer
+        // scan saturates (or, on another C library, may wrap) a 20-digit cost.
+        $match = [];
+        $matched = preg_match(self::ARGON2_PARAMETERS_PATTERN, $known, $match) === 1;
+        $threads = self::boundedCost($match[3] ?? '', self::ARGON2_MAX_THREADS);
+        $time = self::boundedCost($match[2] ?? '', self::ARGON2_MAX_TIME);
+        $memory = self::boundedCost($match[1] ?? '', self::ARGON2_MAX_MEMORY);
         if (
-            $time >= 1
+            $matched
+            && $threads !== null
             && $threads >= 1
-            && $threads <= self::ARGON2_MAX_THREADS
+            && $time !== null
+            && $time >= 1
+            && $memory !== null
             && $memory >= (self::ARGON2_MIN_MEMORY_PER_THREAD * $threads)
         ) {
             return;
         }
 
         throw new InvalidCredentialConfigurationException(sprintf(
-            'The Basic credential of "%s" is an %s hash with memory, time or thread costs below the library minimums.',
+            'The Basic credential of "%s" is an %s hash with memory, time or thread costs outside the library range.',
             $username,
             $info['algoName'],
         ));
+    }
+
+    /**
+     * The value of a run of decimal digits, or null when it is empty or above
+     * `$max`. The length is checked before the cast, so no input can overflow.
+     */
+    private static function boundedCost(string $digits, int $max): ?int
+    {
+        if ($digits === '') {
+            return null;
+        }
+
+        $significant = ltrim($digits, '0');
+        if (strlen($significant) > strlen((string) $max)) {
+            return null;
+        }
+
+        $value = (int) $significant;
+
+        return $value <= $max ? $value : null;
     }
 
     /** The cost of a bcrypt value, or null when `$known` is not one. */
