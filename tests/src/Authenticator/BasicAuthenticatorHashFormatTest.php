@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Waffle\Commons\Auth\Authenticator\BasicAuthenticator;
 use Waffle\Commons\Auth\Exception\AuthenticationException;
+use Waffle\Commons\Auth\Exception\InvalidCredentialConfigurationException;
 use Waffle\Commons\Contracts\Auth\Constant;
 use WaffleTests\Commons\Auth\AbstractTestCase;
 use WaffleTests\Commons\Auth\Helper\FakeServerRequest;
@@ -16,8 +17,11 @@ use WaffleTests\Commons\Auth\Helper\FakeServerRequest;
  * S-A07-02: every hash format `password_verify()` accepts is treated as a hash
  * (never as an opaque token the stored hash itself would match). S-W2-03: the
  * dummy hash an unknown username pays for has the configured hashes' cost.
+ * Follow-up: any hash-shaped value is a hash, an unsupported one fails closed,
+ * and out-of-range hash parameters abort construction with a domain exception.
  */
 #[CoversClass(BasicAuthenticator::class)]
+#[CoversClass(InvalidCredentialConfigurationException::class)]
 final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
 {
     private const string PHRASE = 'correct horse';
@@ -52,6 +56,81 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
 
         $this->expectException(AuthenticationException::class);
         $authenticator->authenticate(self::request('ada', $hash));
+    }
+
+    /**
+     * Hash-shaped values `password_verify()` cannot honour: they never log in,
+     * neither as themselves nor with the password they were made from.
+     *
+     * @return iterable<string, array{string, string}>
+     */
+    public static function unsupportedHashes(): iterable
+    {
+        yield 'yescrypt $y$' => ['$y$j9T$F5Jx5fExrKuPp53xLKQ..1$X3DX6M94c7o.9agCG9G317fhZg9SqC.5i5rd.RhAtQ7', 'secret'];
+        yield 'scrypt $7$' => ['$7$C6..../....SodiumChloride$kBGj9fHznVYFQMEn/qDCfrDevf9YDtcDdKvEqHJLV8D', 'secret'];
+        yield 'DES crypt' => [crypt('secret', 'ab'), 'secret'];
+        yield 'extended DES crypt' => [crypt('secret', '_J9..abcd'), 'secret'];
+        yield 'opaque token starting with $' => ['$not-a-hash-but-treated-as-one', 'secret'];
+    }
+
+    #[DataProvider('unsupportedHashes')]
+    public function testAnUnsupportedHashNeverAuthenticatesAsItself(
+        string $stored,
+        #[\SensitiveParameter]
+        string $password,
+    ): void {
+        $authenticator = new BasicAuthenticator(['ada' => $stored]);
+
+        $this->expectException(AuthenticationException::class);
+        $authenticator->authenticate(self::request('ada', $stored));
+    }
+
+    #[DataProvider('unsupportedHashes')]
+    public function testAnUnsupportedHashFailsClosed(string $stored, #[\SensitiveParameter] string $password): void
+    {
+        $authenticator = new BasicAuthenticator(['ada' => $stored]);
+
+        $this->expectException(AuthenticationException::class);
+        $authenticator->authenticate(self::request('ada', $password));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>}>
+     */
+    public static function unusableHashParameters(): iterable
+    {
+        $bcrypt = password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 4]);
+
+        yield 'bcrypt cost 99' => [['ada' => '$2y$99$' . substr($bcrypt, 7)]];
+        yield 'bcrypt cost 03' => [['ada' => '$2b$03$' . substr($bcrypt, 7)]];
+        yield 'a later bcrypt cost 32' => [['ada' => $bcrypt, 'bob' => '$2y$32$' . substr($bcrypt, 7)]];
+        yield 'argon2id memory below range' => [['ada' => '$argon2id$v=19$m=1,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo']];
+    }
+
+    /**
+     * @param array<string, string> $users
+     */
+    #[DataProvider('unusableHashParameters')]
+    public function testAHashWithUnusableParametersAbortsConstructionWithADomainException(array $users): void
+    {
+        $this->expectException(InvalidCredentialConfigurationException::class);
+        $this->expectExceptionCode(500);
+
+        new BasicAuthenticator($users);
+    }
+
+    public function testTheConfigurationErrorNeverEchoesTheStoredHash(): void
+    {
+        $bcrypt = password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 4]);
+        $bad = '$2y$99$' . substr($bcrypt, 7);
+
+        try {
+            new BasicAuthenticator(['ada' => $bad]);
+            self::fail('An unusable bcrypt cost must abort construction.');
+        } catch (InvalidCredentialConfigurationException $e) {
+            self::assertStringNotContainsString(substr($bad, 7), $e->getMessage());
+            self::assertStringContainsString('"ada"', $e->getMessage());
+        }
     }
 
     public function testTheDummyHashTracksTheConfiguredBcryptCost(): void

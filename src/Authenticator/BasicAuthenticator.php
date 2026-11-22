@@ -6,6 +6,7 @@ namespace Waffle\Commons\Auth\Authenticator;
 
 use Psr\Http\Message\ServerRequestInterface;
 use Waffle\Commons\Auth\Exception\AuthenticationException;
+use Waffle\Commons\Auth\Exception\InvalidCredentialConfigurationException;
 use Waffle\Commons\Auth\Identity\UserIdentity;
 use Waffle\Commons\Contracts\Auth\AuthenticatorInterface;
 use Waffle\Commons\Contracts\Auth\Constant;
@@ -18,6 +19,17 @@ use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
  * configured secret is a password hash (`password_hash()` output), or
  * `hash_equals()` for opaque shared tokens. Plain-text password storage is
  * the caller's responsibility to avoid — hashes are strongly recommended.
+ *
+ * A configured value is a hash, never an opaque token, when it starts with `$`
+ * (any `$<id>$…` crypt(3) or PHC string) or has the shape of a DES crypt(3)
+ * value (13 characters, or 20 starting with `_`, from `./0-9A-Za-z`): an opaque
+ * token must therefore not start with `$` nor have that shape. Supported hashes
+ * are those `password_hash()` writes plus bcrypt `$2a$`/`$2b$`/`$2x$`,
+ * MD5-crypt `$1$`, SHA-256-crypt `$5$` and SHA-512-crypt `$6$`. Any other hash
+ * (yescrypt `$y$`, scrypt `$7$`, DES, …) fails closed: it never authenticates,
+ * and is never compared as a token. A hash whose parameters are out of range
+ * (a bcrypt cost outside 4–31) aborts construction with an
+ * {@see InvalidCredentialConfigurationException}.
  */
 final readonly class BasicAuthenticator implements AuthenticatorInterface
 {
@@ -33,6 +45,22 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      * MD5-crypt `$1$`, SHA-256-crypt `$5$` and SHA-512-crypt `$6$` (mkpasswd).
      */
     private const string CRYPT_HASH_PATTERN = '/^\$(?:2[abxy]|1|5|6)\$/';
+
+    /** Traditional (13 characters) and extended (`_` + 19) DES crypt(3) values. */
+    private const string DES_HASH_PATTERN = '/^(?:[.\/0-9A-Za-z]{13}|_[.\/0-9A-Za-z]{19})$/';
+
+    /** A bcrypt value with its two-digit cost captured. */
+    private const string BCRYPT_COST_PATTERN = '/^\$2[abxy]\$(\d{2})\$/';
+
+    /** The cost range bcrypt accepts. */
+    private const int BCRYPT_MIN_COST = 4;
+
+    private const int BCRYPT_MAX_COST = 31;
+
+    /** libargon2 minimums: 8 KiB of memory per lane, at most 2^24 - 1 lanes. */
+    private const int ARGON2_MIN_MEMORY_PER_THREAD = 8;
+
+    private const int ARGON2_MAX_THREADS = 0xFF_FF_FF;
 
     /**
      * Valid-shaped hash of a never-configured password, built ONCE at
@@ -52,6 +80,9 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      *                                         (preferred) or opaque token.
      * @param list<string>          $roles     Roles granted to every Basic
      *                                         identity (scheme-level grant).
+     *
+     * @throws InvalidCredentialConfigurationException A configured hash whose
+     *         parameters its algorithm does not accept.
      */
     public function __construct(
         #[\SensitiveParameter]
@@ -121,19 +152,31 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
     private function matches(#[\SensitiveParameter] string $known, #[\SensitiveParameter] string $candidate): bool
     {
         $isHash = self::isHash($known);
+        // An unsupported hash pays the dummy verification and fails closed.
+        $isVerifiable = $isHash && self::isSupportedHash($known);
 
-        $hashResult = password_verify($candidate, $isHash ? $known : $this->dummyHash);
+        $hashResult = password_verify($candidate, $isVerifiable ? $known : $this->dummyHash);
         $tokenResult = hash_equals($isHash ? self::COMPARISON_FILLER : $known, $candidate);
 
-        return $isHash ? $hashResult : $tokenResult;
+        return $isHash ? $isVerifiable && $hashResult : $tokenResult;
     }
 
     /**
-     * True when the configured secret is a password hash (`password_hash()` or a
-     * crypt(3) format), never compared as an opaque token: comparing a hash with
-     * `hash_equals()` would let the stored hash string itself log in.
+     * True when the configured secret has the shape of a password hash, never
+     * compared as an opaque token: comparing a hash with `hash_equals()` would
+     * let the stored hash string itself log in. Any value starting with `$`
+     * counts, as does the DES crypt(3) shape.
      */
     private static function isHash(#[\SensitiveParameter] string $known): bool
+    {
+        return str_starts_with($known, '$') || preg_match(self::DES_HASH_PATTERN, $known) === 1;
+    }
+
+    /**
+     * True for the hash formats this authenticator verifies (`password_hash()`
+     * output and the crypt(3) formats of {@see self::CRYPT_HASH_PATTERN}).
+     */
+    private static function isSupportedHash(#[\SensitiveParameter] string $known): bool
     {
         return (
             password_get_info($known)['algoName'] !== 'unknown'
@@ -143,31 +186,100 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
 
     /**
      * @param array<string, string> $users
+     *
+     * @throws InvalidCredentialConfigurationException
      */
     private static function dummyHashFor(#[\SensitiveParameter] array $users): string
     {
-        foreach ($users as $known) {
-            if (!self::isHash($known)) {
+        $dummy = null;
+        foreach ($users as $username => $known) {
+            self::assertUsableParameters($username, $known);
+
+            if ($dummy !== null || !self::isHash($known) || !self::isSupportedHash($known)) {
                 continue;
             }
 
-            $info = password_get_info($known);
-            if ($info['algoName'] !== 'unknown') {
-                return password_hash(self::DUMMY_INPUT, $info['algo'], $info['options']);
-            }
-
-            if (preg_match('/^\$2[abxy]\$\d{2}\$/', $known) === 1) {
-                return password_hash(self::DUMMY_INPUT, PASSWORD_BCRYPT, ['cost' => (int) substr($known, 4, 2)]);
-            }
-
-            // `$1$`, `$5$`, `$6$`: the settings (id, rounds, salt) are everything
-            // before the last `$`; crypt() reuses them for the same cost.
-            $dummy = crypt(self::DUMMY_INPUT, substr($known, 0, (int) strrpos($known, '$')));
-            if (!str_starts_with($dummy, '*')) {
-                return $dummy;
-            }
+            $dummy = self::dummyLike($known);
         }
 
-        return password_hash(self::DUMMY_INPUT, PASSWORD_DEFAULT);
+        return $dummy ?? password_hash(self::DUMMY_INPUT, PASSWORD_DEFAULT);
+    }
+
+    /**
+     * A dummy hash with the algorithm and cost of `$known`, or null when crypt()
+     * cannot reuse its settings.
+     */
+    private static function dummyLike(#[\SensitiveParameter] string $known): ?string
+    {
+        $info = password_get_info($known);
+        if ($info['algoName'] !== 'unknown') {
+            return password_hash(self::DUMMY_INPUT, $info['algo'], $info['options']);
+        }
+
+        $cost = self::bcryptCost($known);
+        if ($cost !== null) {
+            return password_hash(self::DUMMY_INPUT, PASSWORD_BCRYPT, ['cost' => $cost]);
+        }
+
+        // `$1$`, `$5$`, `$6$`: the settings (id, rounds, salt) are everything
+        // before the last `$`; crypt() reuses them for the same cost.
+        $dummy = crypt(self::DUMMY_INPUT, substr($known, 0, (int) strrpos($known, '$')));
+
+        return str_starts_with($dummy, '*') ? null : $dummy;
+    }
+
+    /**
+     * Refuses, before any `password_hash()` call could raise a `ValueError`, a
+     * hash whose parameters its algorithm does not accept.
+     *
+     * @throws InvalidCredentialConfigurationException A bcrypt cost outside 4–31,
+     *         or Argon2 costs below the library minimums.
+     */
+    private static function assertUsableParameters(int|string $username, #[\SensitiveParameter] string $known): void
+    {
+        $cost = self::bcryptCost($known);
+        if ($cost !== null && ($cost < self::BCRYPT_MIN_COST || $cost > self::BCRYPT_MAX_COST)) {
+            throw new InvalidCredentialConfigurationException(sprintf(
+                'The Basic credential of "%s" is a bcrypt hash with cost %d, outside %d-%d.',
+                $username,
+                $cost,
+                self::BCRYPT_MIN_COST,
+                self::BCRYPT_MAX_COST,
+            ));
+        }
+
+        $info = password_get_info($known);
+        if (!str_starts_with($info['algoName'], 'argon2')) {
+            return;
+        }
+
+        $memory = $info['options']['memory_cost'] ?? 0;
+        $time = $info['options']['time_cost'] ?? 0;
+        $threads = $info['options']['threads'] ?? 0;
+        if (
+            $time >= 1
+            && $threads >= 1
+            && $threads <= self::ARGON2_MAX_THREADS
+            && $memory >= (self::ARGON2_MIN_MEMORY_PER_THREAD * $threads)
+        ) {
+            return;
+        }
+
+        throw new InvalidCredentialConfigurationException(sprintf(
+            'The Basic credential of "%s" is an %s hash with memory, time or thread costs below the library minimums.',
+            $username,
+            $info['algoName'],
+        ));
+    }
+
+    /** The cost of a bcrypt value, or null when `$known` is not one. */
+    private static function bcryptCost(#[\SensitiveParameter] string $known): ?int
+    {
+        $match = [];
+        if (preg_match(self::BCRYPT_COST_PATTERN, $known, $match) !== 1) {
+            return null;
+        }
+
+        return (int) ($match[1] ?? '0');
     }
 }

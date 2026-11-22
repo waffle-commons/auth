@@ -53,6 +53,11 @@ composer require waffle-commons/auth
 ## 🔐 Security mandates (RFC-021 §5)
 
 - Every MAC/secret comparison uses `hash_equals()` — constant time, zero exceptions.
+- **Basic credentials:** a configured value that starts with `$` (or has the DES crypt(3) shape:
+  13 characters, or 20 starting with `_`, from `./0-9A-Za-z`) is always a password hash, never an opaque
+  token, so an opaque token must not start with `$`. A hash format `BasicAuthenticator` does not verify
+  (yescrypt `$y$`, scrypt `$7$`, DES, …) never authenticates; a bcrypt cost outside 4–31 aborts
+  construction (`InvalidCredentialConfigurationException`).
 - **Fail-closed boot:** missing/empty/short (< 32 bytes) `WAFFLE_AUTH_SECRET` ⇒
   `MissingAuthSecretException` aborts the kernel.
 - **Anti-replay:** assertions carry `iat`/`exp` with a strict ≤ 5 s window and a keyed
