@@ -22,13 +22,16 @@ use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
  */
 final readonly class AssertionCredentialsProvider implements CredentialsProviderInterface
 {
-    /** @var list<string> Host allow-list, normalized to lowercase. */
-    private array $allowedHosts;
+    /** The scheme + host + port gate (https only unless an entry opts a host into http). */
+    private HostAllowList $allowedHosts;
 
     /**
-     * @param list<string> $allowedHosts Host allow-list (matched case-insensitively).
+     * @param list<string> $allowedHosts Allow-list entries, `[http(s)://]host[:port]`
+     *                                   (see {@see HostAllowList}).
      * @param string|null  $tenant       Tenant/organisation id stamped into
      *                                   every assertion (`ten`), when used.
+     *
+     * @throws \InvalidArgumentException A malformed allow-list entry (fail-closed boot).
      */
     public function __construct(
         private AssertionSignerInterface $signer,
@@ -36,13 +39,17 @@ final readonly class AssertionCredentialsProvider implements CredentialsProvider
         array $allowedHosts,
         private ?string $tenant = null,
     ) {
-        $this->allowedHosts = array_values(array_map(strtolower(...), $allowedHosts));
+        $this->allowedHosts = new HostAllowList($allowedHosts);
     }
 
+    /**
+     * @throws \Waffle\Commons\Auth\Exception\InsecureCredentialTransportException
+     *         A plain-HTTP request to a host allow-listed for https only.
+     */
     #[\Override]
     public function supports(RequestInterface $request): bool
     {
-        return in_array(strtolower($request->getUri()->getHost()), $this->allowedHosts, true);
+        return $this->allowedHosts->supports($request);
     }
 
     /**
