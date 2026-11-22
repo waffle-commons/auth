@@ -25,6 +25,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A07-06 (LOW, auth).
 - S-A04-09 (LOW, auth).
 - S-A07-05 (LOW, auth).
+- S-A03-04 (LOW, auth).
 
 ### Changed
 - Depends on `waffle-commons/utils` (allowed by the perimeter).
