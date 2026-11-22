@@ -30,6 +30,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.20.13 and igor-php `^0.11.0`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
 - Three method-level `#[WorkerSafe]` marks on writes through the injected PSR-16 store are gone: with `Psr\` among igor's safe namespaces, igor no longer flags them.
+- `OauthClient::exchangeCode()` marks the authorization code and the PKCE verifier `#[\SensitiveParameter]` (M-security-04).
 
 ## [0.1.0-beta7] — 2026-11
 

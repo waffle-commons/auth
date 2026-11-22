@@ -52,8 +52,12 @@ final readonly class OauthClient implements OauthClientInterface
     }
 
     #[\Override]
-    public function exchangeCode(string $code, string $codeVerifier): TokenSetInterface
-    {
+    public function exchangeCode(
+        #[\SensitiveParameter]
+        string $code,
+        #[\SensitiveParameter]
+        string $codeVerifier,
+    ): TokenSetInterface {
         return $this->requestTokens([
             'grant_type' => 'authorization_code',
             'code' => $code,
