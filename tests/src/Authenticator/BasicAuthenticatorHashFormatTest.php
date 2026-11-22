@@ -1,0 +1,131 @@
+<?php
+
+declare(strict_types=1);
+
+namespace WaffleTests\Commons\Auth\Authenticator;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Waffle\Commons\Auth\Authenticator\BasicAuthenticator;
+use Waffle\Commons\Auth\Exception\AuthenticationException;
+use Waffle\Commons\Contracts\Auth\Constant;
+use WaffleTests\Commons\Auth\AbstractTestCase;
+use WaffleTests\Commons\Auth\Helper\FakeServerRequest;
+
+/**
+ * S-A07-02: every hash format `password_verify()` accepts is treated as a hash
+ * (never as an opaque token the stored hash itself would match). S-W2-03: the
+ * dummy hash an unknown username pays for has the configured hashes' cost.
+ */
+#[CoversClass(BasicAuthenticator::class)]
+final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
+{
+    private const string PHRASE = 'correct horse';
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function hashes(): iterable
+    {
+        $bcrypt = password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 4]);
+
+        yield 'bcrypt $2b$' => ['$2b$' . substr($bcrypt, 4)];
+        yield 'bcrypt $2x$' => ['$2x$' . substr($bcrypt, 4)];
+        yield 'sha512-crypt $6$' => [crypt(self::PHRASE, '$6$rounds=5000$saltsaltsalt$')];
+        yield 'sha256-crypt $5$' => [crypt(self::PHRASE, '$5$saltsaltsalt$')];
+        yield 'md5-crypt $1$' => [crypt(self::PHRASE, '$1$saltsalt$')];
+        yield 'argon2id' => [password_hash(self::PHRASE, PASSWORD_ARGON2ID)];
+    }
+
+    #[DataProvider('hashes')]
+    public function testTheRealPasswordAuthenticates(string $hash): void
+    {
+        $authenticator = new BasicAuthenticator(['ada' => $hash]);
+
+        self::assertSame('ada', $authenticator->authenticate(self::request('ada', self::PHRASE))->subject);
+    }
+
+    #[DataProvider('hashes')]
+    public function testTheStoredHashStringNeverAuthenticates(string $hash): void
+    {
+        $authenticator = new BasicAuthenticator(['ada' => $hash]);
+
+        $this->expectException(AuthenticationException::class);
+        $authenticator->authenticate(self::request('ada', $hash));
+    }
+
+    public function testTheDummyHashTracksTheConfiguredBcryptCost(): void
+    {
+        $authenticator = new BasicAuthenticator([
+            'svc' => 'opaque-shared-token',
+            'ada' => password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 5]),
+        ]);
+
+        self::assertSame(['cost' => 5], password_get_info(self::dummyHash($authenticator))['options']);
+    }
+
+    public function testTheDummyHashTracksANonPhpBcryptCost(): void
+    {
+        $bcrypt = password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 6]);
+        $authenticator = new BasicAuthenticator(['ada' => '$2b$' . substr($bcrypt, 4)]);
+
+        self::assertSame(['cost' => 6], password_get_info(self::dummyHash($authenticator))['options']);
+    }
+
+    public function testTheDummyHashTracksTheConfiguredArgon2Parameters(): void
+    {
+        $options = ['memory_cost' => 8_192, 'time_cost' => 2, 'threads' => 1];
+        $authenticator = new BasicAuthenticator(['ada' => password_hash(self::PHRASE, PASSWORD_ARGON2ID, $options)]);
+
+        $info = password_get_info(self::dummyHash($authenticator));
+        self::assertSame('argon2id', $info['algo']);
+        self::assertSame($options, $info['options']);
+    }
+
+    public function testTheDummyHashReusesTheCryptRounds(): void
+    {
+        $authenticator = new BasicAuthenticator(['ada' => crypt(self::PHRASE, '$6$rounds=7000$saltsaltsalt$')]);
+
+        self::assertStringStartsWith('$6$rounds=7000$', self::dummyHash($authenticator));
+    }
+
+    public function testAnUnusableCryptSettingFallsBackToTheDefault(): void
+    {
+        // A `$5$` value crypt() cannot reuse (rounds out of range) still yields
+        // a valid default-cost dummy, never a "*0" failure marker.
+        $authenticator = new BasicAuthenticator(['ada' => '$5$rounds=1$x$y']);
+
+        self::assertNotSame('unknown', password_get_info(self::dummyHash($authenticator))['algoName']);
+    }
+
+    public function testTokenOnlyMapsUseTheDefaultCost(): void
+    {
+        $authenticator = new BasicAuthenticator(['svc' => 'opaque-shared-token']);
+
+        self::assertSame(
+            password_get_info(password_hash('x', PASSWORD_DEFAULT))['options'],
+            password_get_info(self::dummyHash($authenticator))['options'],
+        );
+    }
+
+    /**
+     * The private dummy hash, read from the object's export (a string, so the
+     * test needs no untyped reflection read).
+     */
+    private static function dummyHash(BasicAuthenticator $authenticator): string
+    {
+        $match = [];
+        if (preg_match("/'dummyHash' => '([^']*)'/", var_export($authenticator, true), $match) !== 1) {
+            self::fail('The dummy hash is not exported.');
+        }
+
+        return $match[1] ?? '';
+    }
+
+    private static function request(string $user, #[\SensitiveParameter] string $password): FakeServerRequest
+    {
+        return new FakeServerRequest(headers: [
+            Constant::AUTHORIZATION_HEADER => Constant::BASIC_PREFIX . base64_encode($user . ':' . $password),
+        ]);
+    }
+}

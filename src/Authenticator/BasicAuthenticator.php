@@ -24,15 +24,26 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
     /** Timing-safe-comparison filler for a $known that isn't a real opaque token. */
     private const string COMPARISON_FILLER = 'waffle-never-a-real-configured-value';
 
+    /** Never-configured password the dummy hash is built over. */
+    private const string DUMMY_INPUT = 'waffle-timing-safe-dummy';
+
     /**
-     * Valid-shaped bcrypt hash of an unguessable, never-configured password,
-     * computed via `PASSWORD_DEFAULT` at construction (once per worker boot,
-     * never per-request) instead of a hardcoded literal — its cost then
-     * always tracks whatever `password_hash($x, PASSWORD_DEFAULT)` actually
-     * produces on THIS PHP installation. A hardcoded dummy risks silently
-     * drifting from real users' hash cost as PHP's bcrypt default changes
-     * across versions/builds, reopening a narrower cost-differential timing
-     * gap between "unknown user" and "known, hash-configured user".
+     * crypt(3) formats `password_verify()` accepts but `password_get_info()` does
+     * not name: bcrypt `$2a$`/`$2b$`/`$2x$` (what Node and Python bcrypt write),
+     * MD5-crypt `$1$`, SHA-256-crypt `$5$` and SHA-512-crypt `$6$` (mkpasswd).
+     */
+    private const string CRYPT_HASH_PATTERN = '/^\$(?:2[abxy]|1|5|6)\$/';
+
+    /**
+     * Valid-shaped hash of a never-configured password, built ONCE at
+     * construction (per worker boot, never per request) with the algorithm and
+     * cost of the first configured hash, so an unknown username pays the same
+     * `password_verify()` cost as a known, hash-configured one even when the map
+     * was hashed on another runtime or by another tool (a cost-10 bcrypt map
+     * against a cost-12 default was a measurable username oracle). With no
+     * configured hash it falls back to `PASSWORD_DEFAULT`. A map that mixes
+     * costs or algorithms keeps a gap for the users whose hash differs from the
+     * first one: hash every user with the same parameters.
      */
     private string $dummyHash;
 
@@ -47,7 +58,7 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
         private array $users,
         private array $roles = [],
     ) {
-        $this->dummyHash = password_hash('waffle-timing-safe-dummy', PASSWORD_DEFAULT);
+        $this->dummyHash = self::dummyHashFor($this->users);
     }
 
     #[\Override]
@@ -109,13 +120,54 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      */
     private function matches(#[\SensitiveParameter] string $known, #[\SensitiveParameter] string $candidate): bool
     {
-        // `password_hash()` outputs always carry a crypt-style `$<id>$` prefix.
-        $isHash =
-            str_starts_with($known, '$2y$') || str_starts_with($known, '$2a$') || str_starts_with($known, '$argon2');
+        $isHash = self::isHash($known);
 
         $hashResult = password_verify($candidate, $isHash ? $known : $this->dummyHash);
         $tokenResult = hash_equals($isHash ? self::COMPARISON_FILLER : $known, $candidate);
 
         return $isHash ? $hashResult : $tokenResult;
+    }
+
+    /**
+     * True when the configured secret is a password hash (`password_hash()` or a
+     * crypt(3) format), never compared as an opaque token: comparing a hash with
+     * `hash_equals()` would let the stored hash string itself log in.
+     */
+    private static function isHash(#[\SensitiveParameter] string $known): bool
+    {
+        return (
+            password_get_info($known)['algoName'] !== 'unknown'
+            || preg_match(self::CRYPT_HASH_PATTERN, $known) === 1
+        );
+    }
+
+    /**
+     * @param array<string, string> $users
+     */
+    private static function dummyHashFor(#[\SensitiveParameter] array $users): string
+    {
+        foreach ($users as $known) {
+            if (!self::isHash($known)) {
+                continue;
+            }
+
+            $info = password_get_info($known);
+            if ($info['algoName'] !== 'unknown') {
+                return password_hash(self::DUMMY_INPUT, $info['algo'], $info['options']);
+            }
+
+            if (preg_match('/^\$2[abxy]\$\d{2}\$/', $known) === 1) {
+                return password_hash(self::DUMMY_INPUT, PASSWORD_BCRYPT, ['cost' => (int) substr($known, 4, 2)]);
+            }
+
+            // `$1$`, `$5$`, `$6$`: the settings (id, rounds, salt) are everything
+            // before the last `$`; crypt() reuses them for the same cost.
+            $dummy = crypt(self::DUMMY_INPUT, substr($known, 0, (int) strrpos($known, '$')));
+            if (!str_starts_with($dummy, '*')) {
+                return $dummy;
+            }
+        }
+
+        return password_hash(self::DUMMY_INPUT, PASSWORD_DEFAULT);
     }
 }
