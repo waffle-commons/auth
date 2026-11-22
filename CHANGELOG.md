@@ -20,6 +20,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-WA-02 (MEDIUM, auth).
 - S-WA-03 (LOW, auth).
 - S-WA-05 (LOW, auth).
+- S-A04-04 (LOW, auth).
+- S-A04-05 (LOW, auth).
 
 ### Changed
 - Depends on `waffle-commons/utils` (allowed by the perimeter).

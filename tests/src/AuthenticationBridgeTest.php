@@ -22,11 +22,11 @@ final class AuthenticationBridgeTest extends AbstractTestCase
         $identity = new UserIdentity(subject: 'svc-api');
         $context = new SecurityContext();
         $bridge = new AuthenticationBridge($context, [
-            new ApiKeyAuthenticator(['the-key' => $identity]),
+            new ApiKeyAuthenticator([str_repeat('k', 32) => $identity]),
             new BasicAuthenticator(['ada' => 'secret']),
         ]);
 
-        $request = new FakeServerRequest(headers: [Constant::API_KEY_HEADER => 'the-key'], serverParams: [
+        $request = new FakeServerRequest(headers: [Constant::API_KEY_HEADER => str_repeat('k', 32)], serverParams: [
             'REMOTE_ADDR' => '203.0.113.7',
         ]);
 
@@ -39,7 +39,7 @@ final class AuthenticationBridgeTest extends AbstractTestCase
     {
         $context = new SecurityContext();
         $bridge = new AuthenticationBridge($context, [
-            new ApiKeyAuthenticator(['the-key' => new UserIdentity(subject: 'svc')]),
+            new ApiKeyAuthenticator([str_repeat('k', 32) => new UserIdentity(subject: 'svc')]),
         ]);
 
         self::assertNull($bridge->authenticate(new FakeServerRequest()));
@@ -50,7 +50,7 @@ final class AuthenticationBridgeTest extends AbstractTestCase
     {
         $context = new SecurityContext();
         $bridge = new AuthenticationBridge($context, [
-            new ApiKeyAuthenticator(['the-key' => new UserIdentity(subject: 'svc')]),
+            new ApiKeyAuthenticator([str_repeat('k', 32) => new UserIdentity(subject: 'svc')]),
             // A Basic authenticator that WOULD accept — must never be reached.
             new BasicAuthenticator(['ada' => 'secret']),
         ]);

@@ -7,6 +7,7 @@ namespace WaffleTests\Commons\Auth\Authenticator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Waffle\Commons\Auth\Authenticator\ApiKeyAuthenticator;
 use Waffle\Commons\Auth\Exception\AuthenticationException;
+use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Auth\Identity\UserIdentity;
 use Waffle\Commons\Contracts\Auth\Constant;
 use WaffleTests\Commons\Auth\AbstractTestCase;
@@ -15,27 +16,32 @@ use WaffleTests\Commons\Auth\Helper\FakeServerRequest;
 #[CoversClass(ApiKeyAuthenticator::class)]
 final class ApiKeyAuthenticatorTest extends AbstractTestCase
 {
+    /** A 32-byte key: the `Constant::MIN_SECRET_BYTES` floor. */
+    private const string KEY = 'k0123456789abcdef0123456789abcde';
+
     public function testSupportsOnlyWhenTheHeaderIsPresent(): void
     {
-        $authenticator = new ApiKeyAuthenticator(['k' => new UserIdentity(subject: 'svc')]);
+        $authenticator = new ApiKeyAuthenticator([self::KEY => new UserIdentity(subject: 'svc')]);
 
-        self::assertTrue($authenticator->supports(new FakeServerRequest(headers: [Constant::API_KEY_HEADER => 'k'])));
+        self::assertTrue($authenticator->supports(new FakeServerRequest(headers: [
+            Constant::API_KEY_HEADER => self::KEY,
+        ])));
         self::assertFalse($authenticator->supports(new FakeServerRequest()));
     }
 
     public function testAuthenticatesAConfiguredKey(): void
     {
         $identity = new UserIdentity(subject: 'svc-reporting', roles: ['ROLE_SERVICE']);
-        $authenticator = new ApiKeyAuthenticator(['valid-key-123' => $identity]);
+        $authenticator = new ApiKeyAuthenticator([self::KEY => $identity]);
 
-        $request = new FakeServerRequest(headers: [Constant::API_KEY_HEADER => 'valid-key-123']);
+        $request = new FakeServerRequest(headers: [Constant::API_KEY_HEADER => self::KEY]);
 
         self::assertSame($identity, $authenticator->authenticate($request));
     }
 
     public function testRejectsUnknownKeys(): void
     {
-        $authenticator = new ApiKeyAuthenticator(['valid-key-123' => new UserIdentity(subject: 'svc')]);
+        $authenticator = new ApiKeyAuthenticator([self::KEY => new UserIdentity(subject: 'svc')]);
 
         $this->expectException(AuthenticationException::class);
         $this->expectExceptionCode(401);
@@ -46,11 +52,53 @@ final class ApiKeyAuthenticatorTest extends AbstractTestCase
     public function testHonoursACustomHeaderName(): void
     {
         $identity = new UserIdentity(subject: 'svc');
-        $authenticator = new ApiKeyAuthenticator(['k' => $identity], headerName: 'X-Custom-Key');
+        $authenticator = new ApiKeyAuthenticator([self::KEY => $identity], headerName: 'X-Custom-Key');
 
-        self::assertTrue($authenticator->supports(new FakeServerRequest(headers: ['X-Custom-Key' => 'k'])));
+        self::assertTrue($authenticator->supports(new FakeServerRequest(headers: ['X-Custom-Key' => self::KEY])));
         self::assertSame($identity, $authenticator->authenticate(new FakeServerRequest(headers: [
-            'X-Custom-Key' => 'k',
+            'X-Custom-Key' => self::KEY,
         ])));
+    }
+
+    /**
+     * S-A04-04: a key below `Constant::MIN_SECRET_BYTES`, the empty one
+     * included, aborts construction.
+     */
+    public function testShortAndEmptyKeysAbortConstruction(): void
+    {
+        foreach (['', 'short-key', substr(self::KEY, 1)] as $key) {
+            try {
+                new ApiKeyAuthenticator([$key => new UserIdentity(subject: 'svc')]);
+                self::fail('A key below the floor must be refused.');
+            } catch (MissingAuthSecretException $e) {
+                self::assertStringNotContainsString($key === '' ? 'never-in-message' : $key, $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * S-A04-05: an all-digit key is an int array key in PHP; it must still
+     * compare as a string (never a TypeError 500) and later keys still match.
+     */
+    public function testAnAllDigitKeyComparesAsAString(): void
+    {
+        $digits = str_repeat('1234567890', 4);
+        $first = new UserIdentity(subject: 'digits');
+        $second = new UserIdentity(subject: 'second');
+        $authenticator = new ApiKeyAuthenticator([$digits => $first, self::KEY => $second]);
+
+        self::assertSame($first, $authenticator->authenticate(new FakeServerRequest(headers: [
+            Constant::API_KEY_HEADER => $digits,
+        ])));
+        self::assertSame($second, $authenticator->authenticate(new FakeServerRequest(headers: [
+            Constant::API_KEY_HEADER => self::KEY,
+        ])));
+    }
+
+    public function testAShortAllDigitKeyIsRefusedAtBootNotAtRequestTime(): void
+    {
+        $this->expectException(MissingAuthSecretException::class);
+
+        new ApiKeyAuthenticator(['12345678' => new UserIdentity(subject: 'svc')]);
     }
 }
