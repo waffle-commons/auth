@@ -56,10 +56,13 @@ composer require waffle-commons/auth
 - **Basic credentials:** every configured value must be printable ASCII with no leading or trailing
   space; a control character (NUL, tab, newline, DEL, …) or a non-ASCII character (a fullwidth `＄`, …)
   aborts construction (`InvalidCredentialConfigurationException`, naming the username only). A value that
-  starts with `$` or a `{SCHEME}` prefix (`{SSHA}`, `{CRYPT}`, …), or has the DES crypt(3) shape
-  (13 characters, or 20 starting with `_`, from `./0-9A-Za-z`), is always a password hash, never an opaque
-  token, so an opaque token must not start with `$` or `{…}`. A hash format `BasicAuthenticator` does not
-  verify (yescrypt `$y$`, scrypt `$7$`, DES, any `{SCHEME}` value, …) never authenticates; a bcrypt cost outside 4–31, or an Argon2
+  contains `$` anywhere, starts with a `{SCHEME}` prefix (`{SSHA}`, `{CRYPT}`, …), or has the DES crypt(3)
+  shape (13 characters, or 20 starting with `_`, from `./0-9A-Za-z`), is always a password hash, never an
+  opaque token, so an opaque token must not contain `$` or start with `{`. A bare hex or base64 digest
+  cannot be told from a token and is compared as one: configure hashes in a format PHP's `password_verify()`
+  supports. A hash format `BasicAuthenticator` does not verify (yescrypt `$y$`, scrypt `$7$`, DES, any
+  `{SCHEME}` value, Django `pbkdf2_sha256$…`, Werkzeug `pbkdf2:sha256:…$…` or `scrypt:…$…`, …) never
+  authenticates; a bcrypt cost outside 4–31, or an Argon2
   memory, time or thread cost outside the range `password_hash()` accepts (memory 8 KiB per lane to
   2^32 − 1 KiB, time 1 to 2^32 − 1, threads 1 to 2^24 − 1, each a plain decimal number), aborts
   construction (`InvalidCredentialConfigurationException`).

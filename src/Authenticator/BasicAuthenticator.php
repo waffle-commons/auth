@@ -26,15 +26,20 @@ use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
  * aborts construction with an {@see InvalidCredentialConfigurationException}
  * naming the username only.
  *
- * A configured value is a hash, never an opaque token, when it starts with `$`
- * (any `$<id>$…` crypt(3) or PHC string) or with a `{SCHEME}` prefix (LDAP
- * style: `{SSHA}`, `{CRYPT}`, …), or has the shape of a DES crypt(3) value
- * (13 characters, or 20 starting with `_`, from `./0-9A-Za-z`): an opaque token
- * must therefore not start with `$` or `{…}` nor have that shape. Supported hashes
- * are those `password_hash()` writes plus bcrypt `$2a$`/`$2b$`/`$2x$`,
- * MD5-crypt `$1$`, SHA-256-crypt `$5$` and SHA-512-crypt `$6$`. Any other hash
- * (yescrypt `$y$`, scrypt `$7$`, DES, any `{SCHEME}` value, …) fails closed:
- * it never authenticates, and is never compared as a token. A hash whose
+ * A configured value is a hash, never an opaque token, when it contains `$`
+ * anywhere (any `$<id>$…` crypt(3) or PHC string, and the `<algo>$…` or
+ * `<algo>:<params>$…` formats of other stacks, such as Django or Werkzeug),
+ * starts with a `{SCHEME}` prefix (LDAP style: `{SSHA}`, `{CRYPT}`, …), or has
+ * the shape of a DES crypt(3) value (13 characters, or 20 starting with `_`,
+ * from `./0-9A-Za-z`): an opaque token must therefore not contain `$`, start
+ * with `{…}` nor have that shape. A bare hex (or base64) digest is
+ * indistinguishable from a token and is compared as one: configure hashes in a
+ * format `password_verify()` supports. Supported hashes are those
+ * `password_hash()` writes plus bcrypt `$2a$`/`$2b$`/`$2x$`, MD5-crypt `$1$`,
+ * SHA-256-crypt `$5$` and SHA-512-crypt `$6$`. Any other hash (yescrypt `$y$`,
+ * scrypt `$7$`, DES, any `{SCHEME}` value, Django `pbkdf2_sha256$…`, Werkzeug
+ * `pbkdf2:sha256:…$…`, …) fails closed: it pays the dummy-hash verification,
+ * never authenticates, and is never compared as a token. A hash whose
  * parameters are out of range (a bcrypt cost outside 4–31; an Argon2 memory,
  * time or thread cost that is not a plain decimal number within the range
  * `password_hash()` accepts) aborts construction with an
@@ -189,13 +194,14 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
     /**
      * True when the configured secret has the shape of a password hash, never
      * compared as an opaque token: comparing a hash with `hash_equals()` would
-     * let the stored hash string itself log in. Any value starting with `$`
-     * or a `{SCHEME}` prefix counts, as does the DES crypt(3) shape.
+     * let the stored hash string itself log in. Any value containing `$`
+     * (fail-closed: prefix matching missed foreign formats) or starting with a
+     * `{SCHEME}` prefix counts, as does the DES crypt(3) shape.
      */
     private static function isHash(#[\SensitiveParameter] string $known): bool
     {
         return (
-            str_starts_with($known, '$')
+            str_contains($known, '$')
             || preg_match(self::SCHEME_PREFIX_PATTERN, $known) === 1
             || preg_match(self::DES_HASH_PATTERN, $known) === 1
         );

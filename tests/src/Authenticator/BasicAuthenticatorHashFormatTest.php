@@ -26,6 +26,9 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
 {
     private const string PHRASE = 'correct horse';
 
+    /** An opaque value with `:` separators and no `$`. */
+    private const string OPAQUE_VALUE = 'svc:v1_9f86d081884c7d659a2feaa0c55ad015';
+
     /**
      * @return iterable<string, array{string}>
      */
@@ -74,6 +77,19 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
         yield 'LDAP {SSHA}' => ['{SSHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g=', 'secret'];
         yield 'LDAP {CRYPT} bcrypt' => ['{CRYPT}' . password_hash('secret', PASSWORD_BCRYPT, ['cost' => 4]), 'secret'];
         yield 'any {SCHEME} prefix' => ['{X-CUSTOM}opaque-looking-value', 'secret'];
+        yield 'Django pbkdf2_sha256' => [
+            'pbkdf2_sha256$870000$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g=',
+            'secret',
+        ];
+        yield 'Werkzeug pbkdf2:sha256' => [
+            'pbkdf2:sha256:600000$c2FsdHNhbHQ$9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+            'secret',
+        ];
+        yield 'Werkzeug scrypt' => [
+            'scrypt:32768:8:1$c2FsdHNhbHQ$9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+            'secret',
+        ];
+        yield 'any value holding $' => ['opaque$looking$value', 'secret'];
     }
 
     #[DataProvider('unsupportedHashes')]
@@ -174,6 +190,28 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
         $authenticator = new BasicAuthenticator(['svc' => 'opaque shared token']);
 
         self::assertSame('svc', $authenticator->authenticate(self::request('svc', 'opaque shared token'))->subject);
+    }
+
+    public function testAnOpaqueTokenWithoutADollarStillAuthenticates(): void
+    {
+        $authenticator = new BasicAuthenticator(['svc' => self::OPAQUE_VALUE]);
+
+        self::assertSame('svc', $authenticator->authenticate(self::request('svc', self::OPAQUE_VALUE))->subject);
+    }
+
+    public function testAnUnsupportedHashPaysTheDummyVerification(): void
+    {
+        // Timing parity: a `$`-holding value with no supported format is verified
+        // against the dummy hash (same cost as a known hash user), then refused.
+        $bcrypt = password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 5]);
+        $authenticator = new BasicAuthenticator([
+            'ada' => 'pbkdf2_sha256$870000$c2FsdHNhbHQ$aGFzaA=',
+            'bob' => $bcrypt,
+        ]);
+
+        self::assertSame(['cost' => 5], password_get_info(self::dummyHash($authenticator))['options']);
+        $this->expectException(AuthenticationException::class);
+        $authenticator->authenticate(self::request('ada', 'pbkdf2_sha256$870000$c2FsdHNhbHQ$aGFzaA='));
     }
 
     public function testTheConfigurationErrorNeverEchoesTheStoredHash(): void
