@@ -42,7 +42,7 @@ final readonly class TokenSet implements TokenSetInterface
      * Builds the set from a decoded token-endpoint JSON response
      * (RFC 6749 §5.1).
      *
-     * @param array<string, mixed> $data
+     * @param array<string, scalar|array|null> $data
      *
      * @throws InvalidArgumentException Missing/empty access_token member.
      */

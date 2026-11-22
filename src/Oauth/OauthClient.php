@@ -131,7 +131,7 @@ final readonly class OauthClient implements OauthClientInterface
             throw new OauthException('OAuth token response must be a JSON object.');
         }
 
-        /** @var array<string, mixed> $data */
+        /** @var array<string, scalar|array|null> $data */
         if ($response->getStatusCode() !== 200 || ($data['error'] ?? null) !== null) {
             $error = $data['error'] ?? null;
             throw new OauthException(sprintf(

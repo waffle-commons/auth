@@ -46,7 +46,7 @@ final readonly class OidcDiscovery implements DiscoveryInterface
         try {
             $cached = $this->cache->get($cacheKey);
             if (is_array($cached)) {
-                /** @var array<string, mixed> $cached */
+                /** @var array<string, scalar|array|null> $cached */
                 return $this->metadataFrom($cached, $normalizedIssuer);
             }
 
@@ -62,7 +62,7 @@ final readonly class OidcDiscovery implements DiscoveryInterface
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<string, scalar|array|null>
      *
      * @throws OauthException Unreachable or malformed discovery document.
      */
@@ -88,12 +88,12 @@ final readonly class OidcDiscovery implements DiscoveryInterface
             throw new OauthException('OIDC discovery document must be a JSON object.');
         }
 
-        /** @var array<string, mixed> $document */
+        /** @var array<string, scalar|array|null> $document */
         return $document;
     }
 
     /**
-     * @param array<string, mixed> $document
+     * @param array<string, scalar|array|null> $document
      *
      * @throws OauthException Missing mandatory members or issuer mismatch.
      */

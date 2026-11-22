@@ -47,7 +47,7 @@ final readonly class JwtParser
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<string, scalar|array|null>
      *
      * @throws InvalidTokenException Malformed base64url/JSON segment.
      */
@@ -68,7 +68,7 @@ final readonly class JwtParser
             throw new InvalidTokenException(sprintf('Token %s segment must decode to a JSON object.', $name));
         }
 
-        /** @var array<string, mixed> $decoded */
+        /** @var array<string, scalar|array|null> $decoded */
         return $decoded;
     }
 }

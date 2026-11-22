@@ -30,7 +30,7 @@ final readonly class ClaimMapping
     /**
      * Builds the identity from a decoded claims payload.
      *
-     * @param array<string, mixed> $claims
+     * @param array<string, scalar|array|null> $claims
      *
      * @throws \InvalidArgumentException Missing/mistyped subject claim, or an
      *         identity-schema violation raised by the UserIdentity hooks.
