@@ -77,8 +77,10 @@ final class ApiKeyAuthenticatorTest extends AbstractTestCase
     }
 
     /**
-     * S-A04-05: an all-digit key is an int array key in PHP; it must still
-     * compare as a string (never a TypeError 500) and later keys still match.
+     * S-A04-05: PHP turns an all-digit array key into an int only up to
+     * PHP_INT_MAX (19 digits), below the 32-byte floor, so an accepted all-digit
+     * key always stays a string. This guards that such a long key still matches
+     * next to another one; the int-key path itself is refused at boot (below).
      */
     public function testAnAllDigitKeyComparesAsAString(): void
     {
@@ -100,5 +102,19 @@ final class ApiKeyAuthenticatorTest extends AbstractTestCase
         $this->expectException(MissingAuthSecretException::class);
 
         new ApiKeyAuthenticator(['12345678' => new UserIdentity(subject: 'svc')]);
+    }
+
+    /**
+     * The longest key PHP stores as an int (PHP_INT_MAX, 19 digits) arrives as
+     * an int array key: it is read back as a string and refused at boot.
+     */
+    public function testTheLongestIntegerArrayKeyIsRefusedAtBoot(): void
+    {
+        $identities = [(string) PHP_INT_MAX => new UserIdentity(subject: 'svc')];
+        self::assertSame([PHP_INT_MAX], array_keys($identities));
+
+        $this->expectException(MissingAuthSecretException::class);
+
+        new ApiKeyAuthenticator($identities);
     }
 }
