@@ -13,6 +13,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-B1-07 (LOW, queue).
 - S-B1-08 (LOW, queue).
 - S-A04-01 (MEDIUM, auth).
+- S-A04-02 (MEDIUM, auth).
 
 ### Changed
 - Depends on `waffle-commons/utils` (allowed by the perimeter).

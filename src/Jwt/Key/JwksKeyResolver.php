@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Auth\Jwt\Key;
 
+use InvalidArgumentException;
 use JsonException;
 use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\SimpleCache\CacheInterface;
 use Waffle\Commons\Auth\Exception\InvalidTokenException;
+use Waffle\Commons\Auth\Oauth\SecureUrl;
 use Waffle\Commons\Contracts\Auth\Token\KeyResolverInterface;
 
 /**
@@ -20,13 +22,25 @@ use Waffle\Commons\Contracts\Auth\Token\KeyResolverInterface;
  */
 final readonly class JwksKeyResolver implements KeyResolverInterface
 {
+    /**
+     * @throws InvalidArgumentException A JWKS URI that is not https (plain HTTP
+     *         is accepted for a loopback host only): keys fetched in clear text
+     *         could be substituted by an on-path attacker (fail-closed boot).
+     */
     public function __construct(
         private string $jwksUri,
         private ClientInterface $http,
         private RequestFactoryInterface $requests,
         private CacheInterface $cache,
         private int $cacheTtl = 3_600,
-    ) {}
+    ) {
+        if (!SecureUrl::isSecure($this->jwksUri)) {
+            throw new InvalidArgumentException(sprintf(
+                'The JWKS URI "%s" must be https (plain HTTP is accepted for a loopback host only).',
+                $this->jwksUri,
+            ));
+        }
+    }
 
     #[\Override]
     public function resolve(string $algorithm, ?string $keyId = null): string

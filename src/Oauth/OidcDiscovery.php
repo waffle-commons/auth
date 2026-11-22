@@ -27,10 +27,20 @@ final readonly class OidcDiscovery implements DiscoveryInterface
         private int $cacheTtl = 3_600,
     ) {}
 
+    /**
+     * @throws OauthException A non-https issuer, an unreachable or malformed
+     *         document, or an issuer mismatch.
+     */
     #[\Override]
     public function discover(string $issuer): ProviderMetadataInterface
     {
         $normalizedIssuer = rtrim($issuer, '/');
+        if (!SecureUrl::isSecure($normalizedIssuer)) {
+            // The discovery document names the token endpoint and the JWKS URI:
+            // fetched in clear text, an on-path attacker could substitute both.
+            throw new OauthException('OIDC discovery requires an https issuer (plain HTTP only to a loopback host).');
+        }
+
         $cacheKey = 'waffle.auth.oidc.' . hash('sha256', $normalizedIssuer);
 
         try {
@@ -113,7 +123,10 @@ final readonly class OidcDiscovery implements DiscoveryInterface
                 userinfoEndpoint: is_string($userinfo) ? $userinfo : null,
             );
         } catch (\InvalidArgumentException $e) {
-            throw new OauthException('OIDC discovery document carries empty mandatory members.', previous: $e);
+            throw new OauthException(
+                'OIDC discovery document carries empty mandatory members or non-https URLs.',
+                previous: $e,
+            );
         }
     }
 }
