@@ -71,7 +71,7 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
         }
 
         $newSignCount = $this->verifier->verifyAssertion($options, $clientResponseJson, $credential);
-        $this->credentials->updateSignCount($credentialId, $newSignCount);
+        $this->advanceSignCount($credentialId, $credential->signCount(), $newSignCount);
 
         try {
             return new UserIdentity(subject: $credential->userHandle());
@@ -79,6 +79,29 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
             throw new InvalidWebAuthnAssertionException(
                 'The verified WebAuthn credential has no usable user handle.',
                 previous: $e,
+            );
+        }
+    }
+
+    /**
+     * Persist the verified counter. A repository that offers a compare-and-set
+     * ({@see SignCountCompareAndSetInterface}) gets one, and losing it means
+     * another assertion advanced the same counter meanwhile: a cloned
+     * authenticator used concurrently, rejected fail-closed.
+     *
+     * @throws InvalidWebAuthnAssertionException The compare-and-set lost the race.
+     */
+    private function advanceSignCount(string $credentialId, int $storedSignCount, int $newSignCount): void
+    {
+        if (!$this->credentials instanceof SignCountCompareAndSetInterface) {
+            $this->credentials->updateSignCount($credentialId, $newSignCount);
+
+            return;
+        }
+
+        if (!$this->credentials->compareAndSetSignCount($credentialId, $storedSignCount, $newSignCount)) {
+            throw new InvalidWebAuthnAssertionException(
+                'The WebAuthn signature counter changed during verification (possible cloned authenticator).',
             );
         }
     }
