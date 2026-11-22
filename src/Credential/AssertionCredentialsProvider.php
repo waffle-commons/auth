@@ -19,6 +19,15 @@ use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
  *
  * Anonymous context ⇒ no header (anonymous proxying). Existing header ⇒
  * left untouched. Unlisted host ⇒ not supported (credentials never leak).
+ *
+ * IP binding across a hop: the receiver checks `iph` against the peer IT sees
+ * (`REMOTE_ADDR`), which for a service-to-service call is this sender, not the
+ * end user. By default `iph` binds the client IP recorded in the
+ * SecurityContext, which only matches when the receiver's web server restores
+ * that address from a trusted forwarded header. Set `$peerIp` to the address
+ * the receiver observes for this sender (its egress IP, e.g. the pod IP) to
+ * bind the assertion to that hop instead: a stolen header then only verifies
+ * when replayed from the sender's own address.
  */
 final readonly class AssertionCredentialsProvider implements CredentialsProviderInterface
 {
@@ -30,6 +39,9 @@ final readonly class AssertionCredentialsProvider implements CredentialsProvider
      *                                   (see {@see HostAllowList}).
      * @param string|null  $tenant       Tenant/organisation id stamped into
      *                                   every assertion (`ten`), when used.
+     * @param string|null  $peerIp       The address the receiver sees for this
+     *                                   sender; when set, `iph` binds it instead
+     *                                   of the context's client IP.
      *
      * @throws \InvalidArgumentException A malformed allow-list entry (fail-closed boot).
      */
@@ -38,6 +50,7 @@ final readonly class AssertionCredentialsProvider implements CredentialsProvider
         private SecurityContextInterface $context,
         array $allowedHosts,
         private ?string $tenant = null,
+        private ?string $peerIp = null,
     ) {
         $this->allowedHosts = new HostAllowList($allowedHosts);
     }
@@ -65,7 +78,7 @@ final readonly class AssertionCredentialsProvider implements CredentialsProvider
         }
 
         $identity = $this->context->getIdentity();
-        $clientIp = $this->context->getClientIp();
+        $clientIp = $this->peerIp ?? $this->context->getClientIp();
         if ($identity === null || $clientIp === null || $clientIp === '') {
             return $request;
         }
