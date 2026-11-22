@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace WaffleTests\Commons\Auth\Middleware;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use Psr\Http\Message\UriInterface;
 use Psr\Log\AbstractLogger;
 use Waffle\Commons\Auth\AuthenticationBridge;
 use Waffle\Commons\Auth\Authenticator\ApiKeyAuthenticator;
@@ -16,6 +17,8 @@ use Waffle\Commons\Contracts\Auth\Constant;
 use WaffleTests\Commons\Auth\AbstractTestCase;
 use WaffleTests\Commons\Auth\Helper\FakeServerRequest;
 use WaffleTests\Commons\Auth\Helper\PassHandler;
+
+use function is_string;
 
 #[CoversClass(AuthenticationMiddleware::class)]
 final class AuthenticationMiddlewareTest extends AbstractTestCase
@@ -98,6 +101,38 @@ final class AuthenticationMiddlewareTest extends AbstractTestCase
             self::fail('An AuthenticationException was expected.');
         } catch (AuthenticationException) {
             self::assertSame('unknown', $logger->contexts[0]['ip'] ?? null);
+        }
+    }
+
+    /**
+     * S-A01-01: a rejected credential is logged with the path and the query's names only, never the user-info
+     * the URI would print, nor a query value.
+     */
+    public function testTheLoggedUriHoldsNoCredentialAndNoQueryValue(): void
+    {
+        $logger = new class extends AbstractLogger {
+            /** @var list<string> */
+            public array $uris = [];
+
+            #[\Override]
+            public function log(mixed $level, \Stringable|string $message, array $context = []): void
+            {
+                $this->uris[] = is_string($context['uri'] ?? null) ? $context['uri'] : '';
+            }
+        };
+        $uri = $this->createConfiguredStub(UriInterface::class, [
+            'getPath' => '/admin',
+            'getQuery' => 'api_key=leaked',
+            '__toString' => 'https://alice:s3cret@app.example/admin?api_key=leaked',
+        ]);
+        $middleware = new AuthenticationMiddleware($this->bridge(), $logger);
+        $request = new FakeServerRequest(uri: $uri, headers: [Constant::API_KEY_HEADER => 'wrong-key']);
+
+        try {
+            $middleware->process($request, new PassHandler());
+            self::fail('An AuthenticationException was expected.');
+        } catch (AuthenticationException) {
+            self::assertSame(['/admin?api_key=…'], $logger->uris);
         }
     }
 
