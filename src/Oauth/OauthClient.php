@@ -31,9 +31,19 @@ final readonly class OauthClient implements OauthClientInterface
         private StreamFactoryInterface $streams,
     ) {}
 
+    /**
+     * The three values end up in the browser's redirect URL by protocol design,
+     * but are kept out of server-side traces like the transaction that holds them.
+     */
     #[\Override]
-    public function createAuthorizationUrl(string $state, string $nonce, string $codeChallenge): string
-    {
+    public function createAuthorizationUrl(
+        #[\SensitiveParameter]
+        string $state,
+        #[\SensitiveParameter]
+        string $nonce,
+        #[\SensitiveParameter]
+        string $codeChallenge,
+    ): string {
         $query = http_build_query([
             'response_type' => 'code',
             'client_id' => $this->config->clientId,

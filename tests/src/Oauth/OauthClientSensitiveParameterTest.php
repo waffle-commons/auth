@@ -10,14 +10,30 @@ use SensitiveParameter;
 use Waffle\Commons\Auth\Oauth\OauthClient;
 use WaffleTests\Commons\Auth\AbstractTestCase;
 
-/** M-security-04: the authorization code and the PKCE verifier never appear in a trace. */
+/**
+ * M-security-04: the authorization code, the PKCE verifier and the per-flow
+ * state, nonce and challenge never appear in a trace.
+ */
 #[CoversClass(OauthClient::class)]
 final class OauthClientSensitiveParameterTest extends AbstractTestCase
 {
     public function testTheCodeAndTheVerifierAreSensitive(): void
     {
+        self::assertSame(['code', 'codeVerifier'], self::sensitiveParameters('exchangeCode'));
+    }
+
+    public function testTheAuthorizationUrlFlowValuesAreSensitive(): void
+    {
+        self::assertSame(['state', 'nonce', 'codeChallenge'], self::sensitiveParameters('createAuthorizationUrl'));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function sensitiveParameters(string $method): array
+    {
         $sensitive = [];
-        foreach (new ReflectionMethod(OauthClient::class, 'exchangeCode')->getParameters() as $parameter) {
+        foreach (new ReflectionMethod(OauthClient::class, $method)->getParameters() as $parameter) {
             if ($parameter->getAttributes(SensitiveParameter::class) === []) {
                 continue;
             }
@@ -25,6 +41,6 @@ final class OauthClientSensitiveParameterTest extends AbstractTestCase
             $sensitive[] = $parameter->getName();
         }
 
-        self::assertSame(['code', 'codeVerifier'], $sensitive);
+        return $sensitive;
     }
 }
