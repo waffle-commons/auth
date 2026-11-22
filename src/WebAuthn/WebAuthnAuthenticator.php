@@ -7,6 +7,7 @@ namespace Waffle\Commons\Auth\WebAuthn;
 use InvalidArgumentException;
 use JsonException;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Log\LoggerInterface;
 use Waffle\Commons\Auth\Identity\UserIdentity;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnAssertionException;
 use Waffle\Commons\Contracts\Auth\AuthenticatorInterface;
@@ -37,11 +38,29 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
     /** Header naming the pending login ceremony whose options were issued by the server. */
     public const string CEREMONY_HEADER = 'X-Wfl-Webauthn-Ceremony';
 
+    private const string NO_COMPARE_AND_SET_WARNING =
+        'The WebAuthn credential repository {repository} does not '
+            . 'implement SignCountCompareAndSetInterface: the signature counter is a plain write, so concurrent '
+            . 'assertions from a cloned authenticator are not detected.';
+
+    /**
+     * @param LoggerInterface|null $logger Told once, here at construction (per
+     *        worker boot, never per request), when the repository offers no
+     *        {@see SignCountCompareAndSetInterface}: the counter is then a plain
+     *        write and concurrent clone assertions are not detected.
+     */
     public function __construct(
         private WebAuthnVerifierInterface $verifier,
         private WebAuthnChallengeStoreInterface $challenges,
         private CredentialRepositoryInterface $credentials,
-    ) {}
+        ?LoggerInterface $logger = null,
+    ) {
+        if ($this->credentials instanceof SignCountCompareAndSetInterface) {
+            return;
+        }
+
+        $logger?->warning(self::NO_COMPARE_AND_SET_WARNING, ['repository' => $this->credentials::class]);
+    }
 
     #[\Override]
     public function supports(ServerRequestInterface $request): bool

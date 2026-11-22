@@ -6,6 +6,7 @@ namespace WaffleTests\Commons\Auth\WebAuthn;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
 use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnAssertionException;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnRegistrationException;
@@ -29,7 +30,8 @@ use WaffleTests\Commons\Auth\WebAuthn\Helper\WebAuthnFixtureFactory;
  * S-WA-01 (a registered credential id is never replaced), S-WA-02 (registration
  * replays server-held, single-use options by ceremony id), S-WA-03 (an atomic
  * counter update rejects the assertion that loses the race) and S-WA-05 (a
- * decoy descriptor for an unknown handle).
+ * decoy descriptor for an unknown handle). Follow-up: a repository without the
+ * compare-and-set is reported once, at construction, to an injected logger.
  */
 #[CoversClass(WebAuthnCeremony::class)]
 #[CoversClass(WebAuthnAuthenticator::class)]
@@ -188,6 +190,61 @@ final class WebAuthnCeremonyHardeningTest extends TestCase
         }
 
         self::assertSame(5, $credentials->inner->signCountOf('stub-credential-id'));
+    }
+
+    public function testAPlainRepositoryIsWarnedAboutOnceAtConstruction(): void
+    {
+        $logger = self::spyLogger();
+        $credentials = new InMemoryCredentialRepository();
+        $credentials->save(new StubCredential(signCount: 4));
+        $challenges = new InMemoryChallengeStore();
+        $challenges->put('ceremony-1', new StubVerifier()->createAssertionOptions());
+        $challenges->put('ceremony-2', new StubVerifier()->createAssertionOptions());
+
+        $authenticator = new WebAuthnAuthenticator(new StubVerifier(5), $challenges, $credentials, $logger);
+        foreach (['ceremony-1', 'ceremony-2'] as $ceremony) {
+            $authenticator->authenticate(new FakeServerRequest(headers: [
+                WebAuthnAuthenticator::CEREMONY_HEADER => $ceremony,
+            ])->withBody(new FakeStream('{"id":"stub-credential-id"}')));
+        }
+
+        self::assertSame(['warning'], $logger->levels);
+        self::assertStringContainsString('SignCountCompareAndSetInterface', $logger->messages[0] ?? '');
+    }
+
+    public function testACompareAndSetRepositoryIsNeverWarnedAbout(): void
+    {
+        $logger = self::spyLogger();
+
+        new WebAuthnAuthenticator(
+            new StubVerifier(),
+            new InMemoryChallengeStore(),
+            new CompareAndSetCredentialRepository(),
+            $logger,
+        );
+
+        self::assertSame([], $logger->levels);
+    }
+
+    /**
+     * @return AbstractLogger&object{levels: list<string>, messages: list<string>}
+     */
+    private static function spyLogger(): AbstractLogger
+    {
+        return new class extends AbstractLogger {
+            /** @var list<string> */
+            public array $levels = [];
+
+            /** @var list<string> */
+            public array $messages = [];
+
+            #[\Override]
+            public function log(mixed $level, \Stringable|string $message, array $context = []): void
+            {
+                $this->levels[] = is_string($level) ? $level : '';
+                $this->messages[] = (string) $message;
+            }
+        };
     }
 
     /**
