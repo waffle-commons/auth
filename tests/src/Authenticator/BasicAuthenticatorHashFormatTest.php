@@ -71,6 +71,9 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
         yield 'DES crypt' => [crypt('secret', 'ab'), 'secret'];
         yield 'extended DES crypt' => [crypt('secret', '_J9..abcd'), 'secret'];
         yield 'opaque token starting with $' => ['$not-a-hash-but-treated-as-one', 'secret'];
+        yield 'LDAP {SSHA}' => ['{SSHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g=', 'secret'];
+        yield 'LDAP {CRYPT} bcrypt' => ['{CRYPT}' . password_hash('secret', PASSWORD_BCRYPT, ['cost' => 4]), 'secret'];
+        yield 'any {SCHEME} prefix' => ['{X-CUSTOM}opaque-looking-value', 'secret'];
     }
 
     #[DataProvider('unsupportedHashes')]
@@ -117,6 +120,46 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
         $this->expectExceptionCode(500);
 
         new BasicAuthenticator($users);
+    }
+
+    /**
+     * Values that could slip past the hash-shape detection (or are look-alikes
+     * of a hash) are refused at construction instead of becoming a token.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function unprintableValues(): iterable
+    {
+        $bcrypt = password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 4]);
+
+        yield 'bcrypt with a leading space' => [' ' . $bcrypt];
+        yield 'bcrypt with a trailing space' => [$bcrypt . ' '];
+        yield 'bcrypt with a trailing newline' => [$bcrypt . "\n"];
+        yield 'NUL before $' => ["\0" . $bcrypt];
+        yield 'tab inside' => ["opaque\ttoken"];
+        yield 'DEL inside' => ["opaque\x7Ftoken"];
+        yield 'fullwidth dollar look-alike' => ["\u{FF04}2y\u{FF04}" . substr($bcrypt, 4)];
+        yield 'non-ASCII token' => ["t\u{F6}ken"];
+    }
+
+    #[DataProvider('unprintableValues')]
+    public function testAValueWithWhitespaceControlOrNonAsciiCharactersAbortsConstruction(string $stored): void
+    {
+        try {
+            new BasicAuthenticator(['ada' => $stored]);
+            self::fail('An unprintable configured value must abort construction.');
+        } catch (InvalidCredentialConfigurationException $e) {
+            self::assertSame(500, $e->getCode());
+            self::assertStringContainsString('"ada"', $e->getMessage());
+            self::assertStringNotContainsString(trim($stored), $e->getMessage());
+        }
+    }
+
+    public function testAnInnerSpaceInAnOpaqueTokenIsAccepted(): void
+    {
+        $authenticator = new BasicAuthenticator(['svc' => 'opaque shared token']);
+
+        self::assertSame('svc', $authenticator->authenticate(self::request('svc', 'opaque shared token'))->subject);
     }
 
     public function testTheConfigurationErrorNeverEchoesTheStoredHash(): void

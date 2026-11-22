@@ -20,13 +20,20 @@ use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
  * `hash_equals()` for opaque shared tokens. Plain-text password storage is
  * the caller's responsibility to avoid — hashes are strongly recommended.
  *
+ * Every configured value must be printable ASCII (`0x20`–`0x7E`) with no
+ * leading or trailing space: a value holding a control character (NUL, tab,
+ * newline, DEL, …) or a non-ASCII character (a fullwidth `＄` look-alike, …)
+ * aborts construction with an {@see InvalidCredentialConfigurationException}
+ * naming the username only.
+ *
  * A configured value is a hash, never an opaque token, when it starts with `$`
- * (any `$<id>$…` crypt(3) or PHC string) or has the shape of a DES crypt(3)
- * value (13 characters, or 20 starting with `_`, from `./0-9A-Za-z`): an opaque
- * token must therefore not start with `$` nor have that shape. Supported hashes
+ * (any `$<id>$…` crypt(3) or PHC string) or with a `{SCHEME}` prefix (LDAP
+ * style: `{SSHA}`, `{CRYPT}`, …), or has the shape of a DES crypt(3) value
+ * (13 characters, or 20 starting with `_`, from `./0-9A-Za-z`): an opaque token
+ * must therefore not start with `$` or `{…}` nor have that shape. Supported hashes
  * are those `password_hash()` writes plus bcrypt `$2a$`/`$2b$`/`$2x$`,
  * MD5-crypt `$1$`, SHA-256-crypt `$5$` and SHA-512-crypt `$6$`. Any other hash
- * (yescrypt `$y$`, scrypt `$7$`, DES, …) fails closed: it never authenticates,
+ * (yescrypt `$y$`, scrypt `$7$`, DES, any `{SCHEME}` value, …) fails closed: it never authenticates,
  * and is never compared as a token. A hash whose parameters are out of range
  * (a bcrypt cost outside 4–31) aborts construction with an
  * {@see InvalidCredentialConfigurationException}.
@@ -45,6 +52,12 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      * MD5-crypt `$1$`, SHA-256-crypt `$5$` and SHA-512-crypt `$6$` (mkpasswd).
      */
     private const string CRYPT_HASH_PATTERN = '/^\$(?:2[abxy]|1|5|6)\$/';
+
+    /** An LDAP-style `{SCHEME}` prefix (`{SSHA}`, `{CRYPT}`, …). */
+    private const string SCHEME_PREFIX_PATTERN = '/^\{[^}]*\}/';
+
+    /** A value holding anything but printable ASCII, or a leading or trailing space. */
+    private const string UNPRINTABLE_PATTERN = '/[^\x20-\x7E]|^ | $/';
 
     /** Traditional (13 characters) and extended (`_` + 19) DES crypt(3) values. */
     private const string DES_HASH_PATTERN = '/^(?:[.\/0-9A-Za-z]{13}|_[.\/0-9A-Za-z]{19})$/';
@@ -165,11 +178,15 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      * True when the configured secret has the shape of a password hash, never
      * compared as an opaque token: comparing a hash with `hash_equals()` would
      * let the stored hash string itself log in. Any value starting with `$`
-     * counts, as does the DES crypt(3) shape.
+     * or a `{SCHEME}` prefix counts, as does the DES crypt(3) shape.
      */
     private static function isHash(#[\SensitiveParameter] string $known): bool
     {
-        return str_starts_with($known, '$') || preg_match(self::DES_HASH_PATTERN, $known) === 1;
+        return (
+            str_starts_with($known, '$')
+            || preg_match(self::SCHEME_PREFIX_PATTERN, $known) === 1
+            || preg_match(self::DES_HASH_PATTERN, $known) === 1
+        );
     }
 
     /**
@@ -193,6 +210,7 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
     {
         $dummy = null;
         foreach ($users as $username => $known) {
+            self::assertPrintable($username, $known);
             self::assertUsableParameters($username, $known);
 
             if ($dummy !== null || !self::isHash($known) || !self::isSupportedHash($known)) {
@@ -226,6 +244,25 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
         $dummy = crypt(self::DUMMY_INPUT, substr($known, 0, (int) strrpos($known, '$')));
 
         return str_starts_with($dummy, '*') ? null : $dummy;
+    }
+
+    /**
+     * Refuses a value with a control or non-ASCII character, or a leading or
+     * trailing space: such a value would dodge the hash-shape detection and be
+     * compared as a token. The message names the username, never the value.
+     *
+     * @throws InvalidCredentialConfigurationException
+     */
+    private static function assertPrintable(int|string $username, #[\SensitiveParameter] string $known): void
+    {
+        if (preg_match(self::UNPRINTABLE_PATTERN, $known) !== 1) {
+            return;
+        }
+
+        throw new InvalidCredentialConfigurationException(sprintf(
+            'The Basic credential of "%s" holds a control or non-ASCII character, or a leading or trailing space.',
+            $username,
+        ));
     }
 
     /**
