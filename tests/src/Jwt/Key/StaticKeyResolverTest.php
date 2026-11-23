@@ -5,18 +5,23 @@ declare(strict_types=1);
 namespace WaffleTests\Commons\Auth\Jwt\Key;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Waffle\Commons\Auth\Exception\InvalidTokenException;
 use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Auth\Jwt\Key\StaticKeyResolver;
 use WaffleTests\Commons\Auth\AbstractTestCase;
+use WaffleTests\Commons\Auth\Helper\JwtMinter;
 
 #[CoversClass(StaticKeyResolver::class)]
 final class StaticKeyResolverTest extends AbstractTestCase
 {
-    /** 32-byte (== Constant::MIN_SECRET_BYTES) HS256 test key material. */
+    /** Draws per key encoding: a false refusal of a strong key must not hide in a lucky draw. */
+    private const int DRAWS = 1000;
+
+    /** Raw HS256 test key: 44 bytes, outside the hex and base64 alphabets. */
     private static function validHs256Key(): string
     {
-        return str_repeat('k', 32);
+        return 'waffle.static.key-test.0123456789.abcdefghij';
     }
 
     public function testResolvesTheConfiguredKeyPerAlgorithm(): void
@@ -55,5 +60,83 @@ final class StaticKeyResolverTest extends AbstractTestCase
         $resolver = new StaticKeyResolver(['RS256' => 'short']);
 
         self::assertSame('short', $resolver->resolve('RS256'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function weakKeys(): iterable
+    {
+        yield '32 times the same byte' => [str_repeat('a', 32)];
+        yield '32 hex characters (16 bytes)' => ['0123456789abcdef0123456789abcdef'];
+        yield '32 random hex characters (16 bytes)' => ['9f86d081884c7d659a2feaa0c55ad015'];
+        yield 'the repeated placeholder' => ['ChangeMeInProduction-ChangeMeInProduction'];
+        yield 'a placeholder in any case' => ['waffle.static.key-test.0123456789.CHANGEME'];
+        yield 'a placeholder after strong material' => [bin2hex(random_bytes(32)) . 'changeme'];
+        yield 'base64 of 24 bytes' => [base64_encode(random_bytes(24))];
+        yield 'base64url of 24 bytes' => [strtr(base64_encode(random_bytes(24)), '+/', '-_')];
+        yield 'a 32-character alphanumeric passphrase (base64 of 24 bytes)' => ['abcdefghijklmnopqrstuvwxyz012345'];
+        yield 'fewer than 10 distinct bytes' => ['abcdefghihgfedcbaabcdefghihgfedcbaa'];
+        yield 'an 8-byte sequence repeated' => ['waffle.k-0123456789.waffle.k-ABCDEFGHIJ.'];
+        yield 'hex of a repeated 8-byte block' => [str_repeat(bin2hex('0123456789'), 2) . bin2hex('01234567890123')];
+    }
+
+    #[DataProvider('weakKeys')]
+    public function testRefusesAKeyWithoutEnoughKeyMaterial(string $key): void
+    {
+        try {
+            new StaticKeyResolver(['HS256' => $key]);
+            self::fail('A weak HS256 key must abort construction.');
+        } catch (MissingAuthSecretException $e) {
+            self::assertStringContainsString('weaker than 32 bytes of key material', $e->getMessage());
+            self::assertStringNotContainsString($key, $e->getMessage());
+        }
+    }
+
+    public function testRefusesAPemPublicKeyAsAnHmacKey(): void
+    {
+        $this->expectException(MissingAuthSecretException::class);
+
+        new StaticKeyResolver(['HS256' => JwtMinter::rsaKeyPair()->publicPem]);
+    }
+
+    public function testTheRefusalStatesTheRule(): void
+    {
+        $this->expectException(MissingAuthSecretException::class);
+        $this->expectExceptionMessage(
+            'at least 10 distinct bytes, no repeated 8-byte sequence and no "changeme" placeholder',
+        );
+
+        new StaticKeyResolver(['HS384' => str_repeat('a', 64)]);
+    }
+
+    /**
+     * @return iterable<string, array{\Closure(): string}>
+     */
+    public static function strongKeyEncodings(): iterable
+    {
+        yield 'raw random_bytes(32)' => [static fn(): string => random_bytes(32)];
+        yield 'bin2hex(random_bytes(32))' => [static fn(): string => bin2hex(random_bytes(32))];
+        yield 'upper-case hex of 32 bytes' => [static fn(): string => strtoupper(bin2hex(random_bytes(32)))];
+        yield 'base64_encode(random_bytes(32))' => [static fn(): string => base64_encode(random_bytes(32))];
+        yield 'padded base64url of 32 bytes' => [
+            static fn(): string => strtr(base64_encode(random_bytes(32)), '+/', '-_'),
+        ];
+        yield 'unpadded base64url of 32 bytes' => [
+            static fn(): string => rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '='),
+        ];
+    }
+
+    /**
+     * @param \Closure(): string $draw
+     */
+    #[DataProvider('strongKeyEncodings')]
+    public function testAcceptsAStrongKeyInEveryEncoding(\Closure $draw): void
+    {
+        for ($i = 0; $i < self::DRAWS; $i++) {
+            $key = $draw();
+
+            self::assertSame($key, new StaticKeyResolver(['HS256' => $key])->resolve('HS256'));
+        }
     }
 }
