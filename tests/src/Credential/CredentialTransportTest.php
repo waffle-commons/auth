@@ -156,6 +156,14 @@ final class CredentialTransportTest extends AbstractTestCase
         ));
     }
 
+    /** M-http-20: only http and https carry credentials, though ftp and ldap have a default port too. */
+    public function testAnEntryWithANonWebSchemeIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new HostAllowList(['ldap://directory.example.test']);
+    }
+
     public function testASchemeLessRequestToAListedHostIsRefused(): void
     {
         $this->expectException(InsecureCredentialTransportException::class);

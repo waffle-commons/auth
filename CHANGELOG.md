@@ -39,6 +39,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - Secrets must carry 32 bytes of key material; hex and base64 are decoded first. `StaticKeyResolver`, `AuthBridgeSigner`, `AuthBridgeVerifier`, `OauthTransactionCodec`, the WebAuthn decoy secret and every configured `ApiKeyAuthenticator` key share the rule of utils' `Security\KeyMaterial` (at least 10 distinct bytes, no repeated 8-byte sequence, no `changeme` in the key or in its decoded bytes) and otherwise throw `MissingAuthSecretException`, whose message states the rule. An even-length all-digit API key reads as hex, so it needs 64 digits.
 - `OauthClient::exchangeCode()` marks the authorization code and the PKCE verifier `#[\SensitiveParameter]`, and `createAuthorizationUrl()` its state, nonce and code challenge (M-security-04).
 - M-security-05: `Codec\Base64Url` delegates to utils' `Codec\Base64Url`, the one copy the security paths share; its API and behaviour are unchanged.
+- M-http-20: `Credential\HostAllowList` uses utils' `Http\DefaultPort::web()` for the default port of the two schemes credentials may travel over.
 
 ## [0.1.0-beta7] — 2026-11
 

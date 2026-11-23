@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\UriInterface;
 use Waffle\Commons\Auth\Exception\InsecureCredentialTransportException;
+use Waffle\Commons\Utils\Http\DefaultPort;
 
 /**
  * The target gate every outbound credentials provider shares (RFC-021 §4.7):
@@ -29,9 +30,6 @@ use Waffle\Commons\Auth\Exception\InsecureCredentialTransportException;
  */
 final readonly class HostAllowList
 {
-    /** @var array<string, int> Default port of each scheme credentials may travel over. */
-    private const array DEFAULT_PORTS = ['https' => 443, 'http' => 80];
-
     /** @var array<string, true> The only `parse_url()` components an entry may carry. */
     private const array ENTRY_COMPONENTS = ['scheme' => true, 'host' => true, 'port' => true, 'path' => true];
 
@@ -85,7 +83,7 @@ final readonly class HostAllowList
     public function allows(UriInterface $uri): bool
     {
         $scheme = strtolower($uri->getScheme());
-        $defaultPort = self::DEFAULT_PORTS[$scheme] ?? null;
+        $defaultPort = DefaultPort::web($scheme);
         if ($defaultPort === null) {
             return false;
         }
@@ -129,7 +127,7 @@ final readonly class HostAllowList
         $scheme = $parts['scheme'] ?? '';
         $host = $parts['host'] ?? '';
         $path = $parts['path'] ?? '';
-        $defaultPort = self::DEFAULT_PORTS[$scheme] ?? null;
+        $defaultPort = DefaultPort::web($scheme);
         $hasExtras = array_diff_key($parts, self::ENTRY_COMPONENTS) !== [];
 
         if ($host === '' || $defaultPort === null || $hasExtras || $path !== '' && $path !== '/') {
