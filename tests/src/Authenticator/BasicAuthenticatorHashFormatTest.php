@@ -133,6 +133,10 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
         yield 'argon2i 20-digit memory' => [[
             'ada' => '$argon2i$v=19$m=99999999999999999999,t=1,p=1$c2FsdHNhbHQ$aGFzaA',
         ]];
+        yield 'argon2id memory above the 256 MiB cap' => [['ada' => self::argon2('m=262145,t=1,p=1')]];
+        yield 'argon2id memory at 2^32 - 1' => [['ada' => self::argon2('m=4294967295,t=1,p=1')]];
+        yield 'argon2id time above the cap of 8' => [['ada' => self::argon2('m=65536,t=9,p=1')]];
+        yield 'argon2id threads above the cap of 16' => [['ada' => self::argon2('m=65536,t=1,p=17')]];
         yield 'argon2id signed memory' => [['ada' => self::argon2('m=+65536,t=1,p=1')]];
         yield 'a later argon2id 20-digit memory' => [[
             'ada' => password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 4]),
@@ -254,6 +258,42 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
         $info = password_get_info(self::dummyHash($authenticator));
         self::assertSame('argon2id', $info['algo']);
         self::assertSame($options, $info['options']);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function argon2CostsAboveTheCap(): iterable
+    {
+        yield 'memory' => ['m=262145,t=1,p=1', 'to 262144 KiB'];
+        yield 'time' => ['m=65536,t=9,p=1', 'time 1-8'];
+        yield 'threads' => ['m=65536,t=1,p=17', 'threads 1-16'];
+    }
+
+    #[DataProvider('argon2CostsAboveTheCap')]
+    public function testAnArgon2CostAboveTheCapNamesTheBound(string $parameters, string $bound): void
+    {
+        $this->expectException(InvalidCredentialConfigurationException::class);
+        $this->expectExceptionMessage($bound);
+
+        new BasicAuthenticator(['ada' => self::argon2($parameters)]);
+    }
+
+    public function testTheDefaultArgon2CostsAreAccepted(): void
+    {
+        $authenticator = new BasicAuthenticator(['ada' => password_hash(self::PHRASE, PASSWORD_ARGON2ID)]);
+
+        self::assertSame('argon2id', password_get_info(self::dummyHash($authenticator))['algo']);
+    }
+
+    public function testTheArgon2CapsThemselvesAreAccepted(): void
+    {
+        $authenticator = new BasicAuthenticator(['ada' => self::argon2('m=262144,t=8,p=16')]);
+
+        self::assertSame(
+            ['memory_cost' => 262_144, 'time_cost' => 8, 'threads' => 16],
+            password_get_info(self::dummyHash($authenticator))['options'],
+        );
     }
 
     public function testTheDummyHashReusesTheCryptRounds(): void

@@ -63,9 +63,10 @@ composer require waffle-commons/auth
   supports. A hash format `BasicAuthenticator` does not verify (yescrypt `$y$`, scrypt `$7$`, DES, any
   `{SCHEME}` value, Django `pbkdf2_sha256$…`, Werkzeug `pbkdf2:sha256:…$…` or `scrypt:…$…`, …) never
   authenticates; a bcrypt cost outside 4–31, or an Argon2
-  memory, time or thread cost outside the range `password_hash()` accepts (memory 8 KiB per lane to
-  2^32 − 1 KiB, time 1 to 2^32 − 1, threads 1 to 2^24 − 1, each a plain decimal number), aborts
-  construction (`InvalidCredentialConfigurationException`).
+  memory, time or thread cost outside the accepted range (memory 8 KiB per lane to 256 MiB, time 1 to 8,
+  threads 1 to 16, each a plain decimal number; the PHP defaults 64 MiB, 4, 1 are inside it), aborts
+  construction (`InvalidCredentialConfigurationException`). The caps keep the dummy hash built at
+  construction under about 2 s; the far larger maxima `password_hash()` itself accepts are refused.
 - **Fail-closed boot:** missing/empty/short (< 32 bytes) `WAFFLE_AUTH_SECRET` ⇒
   `MissingAuthSecretException` aborts the kernel.
 - **Anti-replay:** assertions carry `iat`/`exp` with a strict ≤ 5 s window and a keyed

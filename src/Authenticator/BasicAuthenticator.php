@@ -41,8 +41,8 @@ use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
  * `pbkdf2:sha256:…$…`, …) fails closed: it pays the dummy-hash verification,
  * never authenticates, and is never compared as a token. A hash whose
  * parameters are out of range (a bcrypt cost outside 4–31; an Argon2 memory,
- * time or thread cost that is not a plain decimal number within the range
- * `password_hash()` accepts) aborts construction with an
+ * time or thread cost that is not a plain decimal number within memory 8 KiB
+ * per thread to 256 MiB, time 1-8 and threads 1-16) aborts construction with an
  * {@see InvalidCredentialConfigurationException}.
  */
 final readonly class BasicAuthenticator implements AuthenticatorInterface
@@ -81,16 +81,20 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
     private const string ARGON2_PARAMETERS_PATTERN = '/^\$argon2id?\$v=\d+\$m=(\d+),t=(\d+),p=(\d+)\$/';
 
     /**
-     * The ranges `password_hash()` accepts on 64-bit (libargon2 limits): memory
-     * from 8 KiB per lane to 2^32 - 1 KiB, time 1 to 2^32 - 1, lanes 1 to 2^24 - 1.
+     * The Argon2 costs accepted: memory from 8 KiB per lane (the libargon2
+     * floor) to 256 MiB, time 1 to 8, lanes 1 to 16. The caps sit well below
+     * what `password_hash()` accepts (2^32 - 1 KiB, 2^32 - 1 passes, 2^24 - 1
+     * lanes) because the dummy hash is computed at construction: at the caps it
+     * takes under 2 s on one lane, where the library maxima fail to allocate or
+     * stall boot. The PHP defaults (64 MiB, 4, 1) stay well inside them.
      */
     private const int ARGON2_MIN_MEMORY_PER_THREAD = 8;
 
-    private const int ARGON2_MAX_MEMORY = 0xFF_FF_FF_FF;
+    private const int ARGON2_MAX_MEMORY = 262_144;
 
-    private const int ARGON2_MAX_TIME = 0xFF_FF_FF_FF;
+    private const int ARGON2_MAX_TIME = 8;
 
-    private const int ARGON2_MAX_THREADS = 0xFF_FF_FF;
+    private const int ARGON2_MAX_THREADS = 16;
 
     /**
      * Valid-shaped hash of a never-configured password, built ONCE at
@@ -289,7 +293,7 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      *
      * @throws InvalidCredentialConfigurationException A bcrypt cost outside 4–31,
      *         or an Argon2 value whose memory, time or thread cost is not a plain
-     *         decimal number within the library range.
+     *         decimal number within the accepted range.
      */
     private static function assertUsableParameters(int|string $username, #[\SensitiveParameter] string $known): void
     {
@@ -329,9 +333,14 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
         }
 
         throw new InvalidCredentialConfigurationException(sprintf(
-            'The Basic credential of "%s" is an %s hash with memory, time or thread costs outside the library range.',
+            'The Basic credential of "%s" is an %s hash with memory, time or thread costs outside the accepted '
+            . 'range (memory %d KiB per thread to %d KiB, time 1-%d, threads 1-%d).',
             $username,
             $info['algoName'],
+            self::ARGON2_MIN_MEMORY_PER_THREAD,
+            self::ARGON2_MAX_MEMORY,
+            self::ARGON2_MAX_TIME,
+            self::ARGON2_MAX_THREADS,
         ));
     }
 
