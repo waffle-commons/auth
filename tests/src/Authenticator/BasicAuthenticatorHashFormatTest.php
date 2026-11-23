@@ -123,6 +123,8 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
         yield 'bcrypt cost 99' => [['ada' => '$2y$99$' . substr($bcrypt, 7)]];
         yield 'bcrypt cost 03' => [['ada' => '$2b$03$' . substr($bcrypt, 7)]];
         yield 'a later bcrypt cost 32' => [['ada' => $bcrypt, 'bob' => '$2y$32$' . substr($bcrypt, 7)]];
+        yield 'bcrypt cost 15, above the cap of 14' => [['ada' => '$2y$15$' . substr($bcrypt, 7)]];
+        yield 'bcrypt cost 31, the library maximum' => [['ada' => '$2b$31$' . substr($bcrypt, 7)]];
         yield 'argon2id memory below range' => [['ada' => '$argon2id$v=19$m=1,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo']];
         yield 'argon2id 20-digit memory' => [['ada' => self::argon2('m=99999999999999999999,t=1,p=1')]];
         yield 'argon2id memory above 2^32 - 1' => [['ada' => self::argon2('m=4294967296,t=1,p=1')]];
@@ -277,6 +279,66 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
         $this->expectExceptionMessage($bound);
 
         new BasicAuthenticator(['ada' => self::argon2($parameters)]);
+    }
+
+    public function testABcryptCostAboveTheCapNamesTheBound(): void
+    {
+        $bcrypt = password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 4]);
+
+        $this->expectException(InvalidCredentialConfigurationException::class);
+        $this->expectExceptionMessage('cost 15, outside 4-14');
+
+        new BasicAuthenticator(['ada' => '$2y$15$' . substr($bcrypt, 7)]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function shaCryptRoundsAboveTheCap(): iterable
+    {
+        yield 'sha256-crypt rounds 1000001' => ['$5$rounds=1000001$saltsaltsalt$' . str_repeat('A', 43)];
+        yield 'sha512-crypt rounds 1000001' => ['$6$rounds=1000001$saltsaltsalt$' . str_repeat('A', 86)];
+        yield 'sha512-crypt rounds 999999999' => ['$6$rounds=999999999$saltsaltsalt$' . str_repeat('A', 86)];
+        yield 'sha512-crypt 20-digit rounds' => ['$6$rounds=99999999999999999999$saltsaltsalt$' . str_repeat('A', 86)];
+        yield 'sha256-crypt signed rounds' => ['$5$rounds=+5000$saltsaltsalt$' . str_repeat('A', 43)];
+        yield 'sha512-crypt empty rounds' => ['$6$rounds=$saltsaltsalt$' . str_repeat('A', 86)];
+    }
+
+    #[DataProvider('shaCryptRoundsAboveTheCap')]
+    public function testAShaCryptRoundsCountOutsideTheCapNamesTheBound(string $stored): void
+    {
+        $this->expectException(InvalidCredentialConfigurationException::class);
+        $this->expectExceptionMessage('rounds count outside the accepted range (1-1000000)');
+
+        new BasicAuthenticator(['ada' => $stored]);
+    }
+
+    public function testTheShaCryptRoundsCapItselfIsAccepted(): void
+    {
+        $authenticator = new BasicAuthenticator(['ada' => crypt(self::PHRASE, '$6$rounds=1000$saltsaltsalt$')]);
+        self::assertStringStartsWith('$6$rounds=1000$', self::dummyHash($authenticator));
+
+        $capped = new BasicAuthenticator(['ada' => '$5$rounds=1000000$saltsaltsalt$' . str_repeat('A', 43)]);
+        self::assertStringStartsWith('$5$rounds=1000000$', self::dummyHash($capped));
+    }
+
+    public function testTheDefaultBcryptCostIsAccepted(): void
+    {
+        $authenticator = new BasicAuthenticator(['ada' => password_hash(self::PHRASE, PASSWORD_BCRYPT)]);
+
+        self::assertSame(
+            password_get_info(password_hash('x', PASSWORD_BCRYPT))['options'],
+            password_get_info(self::dummyHash($authenticator))['options'],
+        );
+    }
+
+    public function testTheBcryptCapItselfIsAccepted(): void
+    {
+        // Built from a cost-4 hash: only the dummy hash is computed at cost 14.
+        $bcrypt = password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 4]);
+        $authenticator = new BasicAuthenticator(['ada' => '$2y$14$' . substr($bcrypt, 7)]);
+
+        self::assertSame(['cost' => 14], password_get_info(self::dummyHash($authenticator))['options']);
     }
 
     public function testTheDefaultArgon2CostsAreAccepted(): void

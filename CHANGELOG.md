@@ -34,7 +34,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
 - Three method-level `#[WorkerSafe]` marks on writes through the injected PSR-16 store are gone: with `Psr\` among igor's safe namespaces, igor no longer flags them.
 - The decoded JSON shapes (JWT header and claims, OIDC discovery, token responses, WebAuthn options) are documented as `array<string, scalar|array|null>` instead of `mixed` values (M-security-02); `UserIdentity::$claims` keeps the contracts' `UserIdentityInterface` type.
-- `BasicAuthenticator` accepts Argon2 hashes with memory 8 KiB per lane to 256 MiB, time 1 to 8 and threads 1 to 16 (the PHP defaults included); a configured hash outside these bounds aborts construction with `InvalidCredentialConfigurationException`, whose message names them.
+- `BasicAuthenticator` accepts bcrypt costs 4 to 14, SHA-crypt (`$5$`, `$6$`) rounds 1 to 1,000,000, and Argon2 hashes with memory 8 KiB per lane to 256 MiB, time 1 to 8 and threads 1 to 16 (the PHP defaults included); a configured hash outside these bounds aborts construction with `InvalidCredentialConfigurationException`, whose message names them.
 - `OauthClient::exchangeCode()` marks the authorization code and the PKCE verifier `#[\SensitiveParameter]`, and `createAuthorizationUrl()` its state, nonce and code challenge (M-security-04).
 
 ## [0.1.0-beta7] — 2026-11

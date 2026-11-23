@@ -40,10 +40,11 @@ use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
  * scrypt `$7$`, DES, any `{SCHEME}` value, Django `pbkdf2_sha256$…`, Werkzeug
  * `pbkdf2:sha256:…$…`, …) fails closed: it pays the dummy-hash verification,
  * never authenticates, and is never compared as a token. A hash whose
- * parameters are out of range (a bcrypt cost outside 4–31; an Argon2 memory,
- * time or thread cost that is not a plain decimal number within memory 8 KiB
- * per thread to 256 MiB, time 1-8 and threads 1-16) aborts construction with an
- * {@see InvalidCredentialConfigurationException}.
+ * parameters are out of range (a bcrypt cost outside 4–14; a SHA-crypt
+ * `rounds=` count that is not a plain decimal number within 1–1,000,000; an
+ * Argon2 memory, time or thread cost that is not a plain decimal number within
+ * memory 8 KiB per thread to 256 MiB, time 1-8 and threads 1-16) aborts
+ * construction with an {@see InvalidCredentialConfigurationException}.
  */
 final readonly class BasicAuthenticator implements AuthenticatorInterface
 {
@@ -72,10 +73,28 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
     /** A bcrypt value with its two-digit cost captured. */
     private const string BCRYPT_COST_PATTERN = '/^\$2[abxy]\$(\d{2})\$/';
 
-    /** The cost range bcrypt accepts. */
+    /**
+     * The bcrypt costs accepted: 4 (the library floor) to 14. The cap sits well
+     * below the 31 `password_hash()` accepts because the dummy hash is computed
+     * at construction: cost 14 takes about 1 s, cost 31 about 31 hours. The PHP
+     * default (12) stays inside it.
+     */
     private const int BCRYPT_MIN_COST = 4;
 
-    private const int BCRYPT_MAX_COST = 31;
+    private const int BCRYPT_MAX_COST = 14;
+
+    /** A SHA-256-crypt or SHA-512-crypt value with an explicit `rounds=` segment captured. */
+    private const string SHA_CRYPT_ROUNDS_PATTERN = '/^\$([56])\$rounds=([^$]*)\$/';
+
+    /** A run of decimal digits, nothing else. */
+    private const string DECIMAL_PATTERN = '/^\d+$/';
+
+    /**
+     * The SHA-crypt rounds accepted: 1 to 1,000,000 (the default is 5,000). The
+     * cap keeps the dummy hash built at construction near 1 s, where the
+     * library maximum (999,999,999) takes about 25 minutes.
+     */
+    private const int SHA_CRYPT_MAX_ROUNDS = 1_000_000;
 
     /** The canonical Argon2 parameter segment, each cost a run of decimal digits. */
     private const string ARGON2_PARAMETERS_PATTERN = '/^\$argon2id?\$v=\d+\$m=(\d+),t=(\d+),p=(\d+)\$/';
@@ -291,9 +310,10 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      * Refuses, before any `password_hash()` call could raise a `ValueError`, a
      * hash whose parameters its algorithm does not accept.
      *
-     * @throws InvalidCredentialConfigurationException A bcrypt cost outside 4–31,
-     *         or an Argon2 value whose memory, time or thread cost is not a plain
-     *         decimal number within the accepted range.
+     * @throws InvalidCredentialConfigurationException A bcrypt cost outside 4–14,
+     *         a SHA-crypt rounds count that is not a plain decimal number within
+     *         1–1,000,000, or an Argon2 value whose memory, time or thread cost is
+     *         not a plain decimal number within the accepted range.
      */
     private static function assertUsableParameters(int|string $username, #[\SensitiveParameter] string $known): void
     {
@@ -307,6 +327,8 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
                 self::BCRYPT_MAX_COST,
             ));
         }
+
+        self::assertUsableShaCryptRounds($username, $known);
 
         $info = password_get_info($known);
         if (!str_starts_with($info['algoName'], 'argon2')) {
@@ -341,6 +363,36 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
             self::ARGON2_MAX_MEMORY,
             self::ARGON2_MAX_TIME,
             self::ARGON2_MAX_THREADS,
+        ));
+    }
+
+    /**
+     * Refuses a `$5$`/`$6$` value whose `rounds=` segment is not a plain decimal
+     * number from 1 to {@see self::SHA_CRYPT_MAX_ROUNDS}: crypt() reuses it for
+     * the dummy hash at construction and for every login.
+     *
+     * @throws InvalidCredentialConfigurationException
+     */
+    private static function assertUsableShaCryptRounds(int|string $username, #[\SensitiveParameter] string $known): void
+    {
+        $match = [];
+        if (preg_match(self::SHA_CRYPT_ROUNDS_PATTERN, $known, $match) !== 1) {
+            return;
+        }
+
+        $digits = $match[2] ?? '';
+        $rounds = preg_match(self::DECIMAL_PATTERN, $digits) === 1
+            ? self::boundedCost($digits, self::SHA_CRYPT_MAX_ROUNDS)
+            : null;
+        if ($rounds !== null && $rounds >= 1) {
+            return;
+        }
+
+        throw new InvalidCredentialConfigurationException(sprintf(
+            'The Basic credential of "%s" is a %s hash with a rounds count outside the accepted range (1-%d).',
+            $username,
+            ($match[1] ?? '') === '5' ? 'sha256-crypt' : 'sha512-crypt',
+            self::SHA_CRYPT_MAX_ROUNDS,
         ));
     }
 

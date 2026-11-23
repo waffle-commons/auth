@@ -62,7 +62,8 @@ composer require waffle-commons/auth
   cannot be told from a token and is compared as one: configure hashes in a format PHP's `password_verify()`
   supports. A hash format `BasicAuthenticator` does not verify (yescrypt `$y$`, scrypt `$7$`, DES, any
   `{SCHEME}` value, Django `pbkdf2_sha256$…`, Werkzeug `pbkdf2:sha256:…$…` or `scrypt:…$…`, …) never
-  authenticates; a bcrypt cost outside 4–31, or an Argon2
+  authenticates; a bcrypt cost outside 4–14 (the PHP default 12 is inside it), a SHA-crypt (`$5$`, `$6$`)
+  `rounds=` count outside 1–1,000,000 (the default is 5,000), or an Argon2
   memory, time or thread cost outside the accepted range (memory 8 KiB per lane to 256 MiB, time 1 to 8,
   threads 1 to 16, each a plain decimal number; the PHP defaults 64 MiB, 4, 1 are inside it), aborts
   construction (`InvalidCredentialConfigurationException`). The caps keep the dummy hash built at
