@@ -39,7 +39,7 @@ final class AuthenticationMiddlewareTest extends AbstractTestCase
     {
         $middleware = new AuthenticationMiddleware($this->bridge());
         $handler = new PassHandler();
-        $request = new FakeServerRequest(headers: [Constant::API_KEY_HEADER => str_repeat('k', 32)]);
+        $request = new FakeServerRequest(headers: [Constant::API_KEY_HEADER => 'k.api-key-test:0123456789-abcdefghij']);
 
         $middleware->process($request, $handler);
 
@@ -139,7 +139,7 @@ final class AuthenticationMiddlewareTest extends AbstractTestCase
     private function bridge(): AuthenticationBridge
     {
         return new AuthenticationBridge(new SecurityContext(), [
-            new ApiKeyAuthenticator([str_repeat('k', 32) => new UserIdentity(subject: 'svc-api')]),
+            new ApiKeyAuthenticator(['k.api-key-test:0123456789-abcdefghij' => new UserIdentity(subject: 'svc-api')]),
         ]);
     }
 }

@@ -37,6 +37,9 @@ use WaffleTests\Commons\Auth\WebAuthn\Helper\WebAuthnFixtureFactory;
 #[CoversClass(WebAuthnAuthenticator::class)]
 final class WebAuthnCeremonyHardeningTest extends TestCase
 {
+    /** A test-only decoy key: 43 raw bytes, outside the hex and base64 alphabets. */
+    private const string DECOY_KEY_MATERIAL = 'webauthn.decoy-secret:0123456789-abcdefghij';
+
     public function testARegisteredCredentialIdIsNeverReplaced(): void
     {
         $credentials = new InMemoryCredentialRepository();
@@ -122,7 +125,7 @@ final class WebAuthnCeremonyHardeningTest extends TestCase
         $ceremony = new WebAuthnCeremony(
             $verifier,
             new InMemoryCredentialRepository(),
-            decoySecret: str_repeat('d', 40),
+            decoySecret: self::DECOY_KEY_MATERIAL,
         );
 
         $ceremony->startAuthentication('unknown-handle');
@@ -144,7 +147,7 @@ final class WebAuthnCeremonyHardeningTest extends TestCase
         $credentials = new InMemoryCredentialRepository();
         $enrolled = new StubCredential(userHandle: 'alice');
         $credentials->save($enrolled);
-        $ceremony = new WebAuthnCeremony($verifier, $credentials, decoySecret: str_repeat('d', 40));
+        $ceremony = new WebAuthnCeremony($verifier, $credentials, decoySecret: self::DECOY_KEY_MATERIAL);
 
         $ceremony->startAuthentication('alice');
         self::assertSame([$enrolled], $verifier->allowed);
@@ -161,6 +164,15 @@ final class WebAuthnCeremonyHardeningTest extends TestCase
         $this->expectException(MissingAuthSecretException::class);
 
         new WebAuthnCeremony(new StubVerifier(), new InMemoryCredentialRepository(), decoySecret: str_repeat('d', 8));
+    }
+
+    /** S-A04-07: 40 repeated characters are not 32 bytes of key material. */
+    public function testARepeatedDecoySecretAbortsConstruction(): void
+    {
+        $this->expectException(MissingAuthSecretException::class);
+        $this->expectExceptionMessage('weaker than 32 bytes of key material');
+
+        new WebAuthnCeremony(new StubVerifier(), new InMemoryCredentialRepository(), decoySecret: str_repeat('d', 40));
     }
 
     public function testACompareAndSetRepositoryAdvancesTheCounter(): void

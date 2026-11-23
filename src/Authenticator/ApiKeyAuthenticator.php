@@ -10,6 +10,7 @@ use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Contracts\Auth\AuthenticatorInterface;
 use Waffle\Commons\Contracts\Auth\Constant;
 use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
+use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**
  * Inbound API-key scheme (RFC-021 §4.6).
@@ -18,8 +19,9 @@ use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
  * identity map using `hash_equals()` — constant time per candidate, no
  * dictionary lookup on the secret value.
  *
- * Fail-closed boot: every key must be at least `Constant::MIN_SECRET_BYTES`
- * (32) bytes, the floor every other secret in this package enforces.
+ * Fail-closed boot: every configured key must carry at least
+ * `Constant::MIN_SECRET_BYTES` (32) bytes of key material under
+ * {@see KeyMaterial}, the rule every other secret in this package enforces.
  */
 final readonly class ApiKeyAuthenticator implements AuthenticatorInterface
 {
@@ -37,8 +39,9 @@ final readonly class ApiKeyAuthenticator implements AuthenticatorInterface
      *        arrives as an int array key and is read back as a string).
      * @param string $headerName Header carrying the key.
      *
-     * @throws MissingAuthSecretException A key shorter than
-     *         `Constant::MIN_SECRET_BYTES`, the empty key included.
+     * @throws MissingAuthSecretException A key with fewer than
+     *         `Constant::MIN_SECRET_BYTES` bytes of key material, the empty
+     *         key included.
      */
     public function __construct(
         #[\SensitiveParameter]
@@ -48,10 +51,10 @@ final readonly class ApiKeyAuthenticator implements AuthenticatorInterface
         $entries = [];
         foreach ($identitiesByKey as $key => $identity) {
             $key = (string) $key;
-            if (strlen($key) < Constant::MIN_SECRET_BYTES) {
+            if (!KeyMaterial::isStrong($key, Constant::MIN_SECRET_BYTES)) {
                 throw new MissingAuthSecretException(sprintf(
-                    'An API key is shorter than %d bytes; refusing to initialize the API-key authenticator.',
-                    Constant::MIN_SECRET_BYTES,
+                    'An API key is weaker than %s; refusing to initialize the API-key authenticator.',
+                    KeyMaterial::rule(Constant::MIN_SECRET_BYTES),
                 ));
             }
 

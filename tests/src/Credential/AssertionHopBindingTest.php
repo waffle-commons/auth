@@ -106,6 +106,6 @@ final class AssertionHopBindingTest extends AbstractTestCase
 
     private static function secret(): string
     {
-        return str_repeat('hop-bind', 4);
+        return 'hop-bind.test-secret:0123456789-abcdefghij';
     }
 }

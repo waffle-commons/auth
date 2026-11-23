@@ -18,6 +18,9 @@ use WaffleTests\Commons\Auth\AbstractTestCase;
 #[CoversClass(OauthTransactionCodec::class)]
 final class OauthTransactionReturnToTest extends AbstractTestCase
 {
+    /** A test-only HMAC key: 42 raw bytes, outside the hex and base64 alphabets. */
+    private const string KEY_MATERIAL = 'oauth.return-to-test:0123456789-abcdefghij';
+
     /**
      * @return iterable<string, array{string}>
      */
@@ -50,7 +53,7 @@ final class OauthTransactionReturnToTest extends AbstractTestCase
 
     public function testADecodedCookieIsCheckedAgain(): void
     {
-        $secret = str_repeat('s', 32);
+        $secret = self::KEY_MATERIAL;
         $payload = rtrim(
             strtr(
                 base64_encode((string) json_encode([

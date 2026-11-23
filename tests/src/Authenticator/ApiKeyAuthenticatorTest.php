@@ -16,8 +16,8 @@ use WaffleTests\Commons\Auth\Helper\FakeServerRequest;
 #[CoversClass(ApiKeyAuthenticator::class)]
 final class ApiKeyAuthenticatorTest extends AbstractTestCase
 {
-    /** A 32-byte key: the `Constant::MIN_SECRET_BYTES` floor. */
-    private const string KEY = 'k0123456789abcdef0123456789abcde';
+    /** A 32-byte raw key (outside the hex and base64 alphabets): the `Constant::MIN_SECRET_BYTES` floor. */
+    private const string KEY = 'k.0123456789-abcdefghij:ABCDEFGH';
 
     public function testSupportsOnlyWhenTheHeaderIsPresent(): void
     {
@@ -77,6 +77,25 @@ final class ApiKeyAuthenticatorTest extends AbstractTestCase
     }
 
     /**
+     * S-A04-07: 32 characters are not 32 bytes of key material: a repeated
+     * key, 32 hex characters (16 bytes) and a placeholder hidden in hex are
+     * refused, and the message states the rule without the key.
+     */
+    public function testAKeyWithoutEnoughKeyMaterialAbortsConstruction(): void
+    {
+        $weak = [str_repeat('k', 32), bin2hex(random_bytes(16)), bin2hex('changeme-production-secret-key-2026!!')];
+        foreach ($weak as $key) {
+            try {
+                new ApiKeyAuthenticator([$key => new UserIdentity(subject: 'svc')]);
+                self::fail('A key without enough key material must be refused.');
+            } catch (MissingAuthSecretException $e) {
+                self::assertStringContainsString('weaker than 32 bytes of key material', $e->getMessage());
+                self::assertStringNotContainsString($key, $e->getMessage());
+            }
+        }
+    }
+
+    /**
      * S-A04-05: PHP turns an all-digit array key into an int only up to
      * PHP_INT_MAX (19 digits), below the 32-byte floor, so an accepted all-digit
      * key always stays a string. This guards that such a long key still matches
@@ -84,7 +103,8 @@ final class ApiKeyAuthenticatorTest extends AbstractTestCase
      */
     public function testAnAllDigitKeyComparesAsAString(): void
     {
-        $digits = str_repeat('1234567890', 4);
+        // 64 digits: an even-length all-digit key reads as hex, so it carries 32 bytes.
+        $digits = '3141592653589793238462643383279502884197169399375105820974944592';
         $first = new UserIdentity(subject: 'digits');
         $second = new UserIdentity(subject: 'second');
         $authenticator = new ApiKeyAuthenticator([$digits => $first, self::KEY => $second]);

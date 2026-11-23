@@ -119,7 +119,7 @@ final class CredentialTransportTest extends AbstractTestCase
                 $hosts,
             ),
             default => new AssertionCredentialsProvider(
-                new AuthBridgeSigner(str_repeat('s', 32)),
+                new AuthBridgeSigner('transport.test-secret:0123456789-abcdefghij'),
                 new SecurityContext(),
                 $hosts,
             ),

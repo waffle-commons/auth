@@ -73,6 +73,8 @@ final class StaticKeyResolverTest extends AbstractTestCase
         yield 'the repeated placeholder' => ['ChangeMeInProduction-ChangeMeInProduction'];
         yield 'a placeholder in any case' => ['waffle.static.key-test.0123456789.CHANGEME'];
         yield 'a placeholder after strong material' => [bin2hex(random_bytes(32)) . 'changeme'];
+        yield 'a placeholder inside hex' => [bin2hex('changeme-production-secret-key-2026!!')];
+        yield 'a placeholder inside base64' => [base64_encode('ChangeMe-production-secret-key-2026!!')];
         yield 'base64 of 24 bytes' => [base64_encode(random_bytes(24))];
         yield 'base64url of 24 bytes' => [strtr(base64_encode(random_bytes(24)), '+/', '-_')];
         yield 'a 32-character alphanumeric passphrase (base64 of 24 bytes)' => ['abcdefghijklmnopqrstuvwxyz012345'];

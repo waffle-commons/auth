@@ -16,6 +16,7 @@ use Waffle\Commons\Contracts\Auth\WebAuthn\RegisteredCredentialInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\RegistrationOptionsInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnUserInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnVerifierInterface;
+use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**
  * Registration (enrolment) ceremony service for WebAuthn passkeys (AUTH-01).
@@ -45,7 +46,8 @@ final readonly class WebAuthnCeremony
      * @param WebAuthnRegistrationStoreInterface|null $registrations Server-held,
      *        single-use registration options, required by
      *        {@see self::completeRegistration()}.
-     * @param string|null $decoySecret At least `Constant::MIN_SECRET_BYTES` bytes:
+     * @param string|null $decoySecret At least `Constant::MIN_SECRET_BYTES` bytes of
+     *        key material under {@see KeyMaterial} (hex and base64 decoded first):
      *        when set, {@see self::startAuthentication()} answers an unknown user
      *        handle with a deterministic decoy descriptor instead of an empty list.
      *
@@ -59,10 +61,10 @@ final readonly class WebAuthnCeremony
         #[\SensitiveParameter]
         private ?string $decoySecret = null,
     ) {
-        if ($this->decoySecret !== null && strlen($this->decoySecret) < Constant::MIN_SECRET_BYTES) {
+        if ($this->decoySecret !== null && !KeyMaterial::isStrong($this->decoySecret, Constant::MIN_SECRET_BYTES)) {
             throw new MissingAuthSecretException(sprintf(
-                'The WebAuthn decoy secret is weaker than %d bytes; refusing to initialize the ceremony.',
-                Constant::MIN_SECRET_BYTES,
+                'The WebAuthn decoy secret is weaker than %s; refusing to initialize the ceremony.',
+                KeyMaterial::rule(Constant::MIN_SECRET_BYTES),
             ));
         }
     }

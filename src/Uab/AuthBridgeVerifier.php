@@ -15,6 +15,7 @@ use Waffle\Commons\Auth\Exception\SignatureVerificationException;
 use Waffle\Commons\Contracts\Auth\Assertion\AssertionVerifierInterface;
 use Waffle\Commons\Contracts\Auth\Assertion\UserAssertionInterface;
 use Waffle\Commons\Contracts\Auth\Constant;
+use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**
  * Verifies Gateway Assertions (RFC-021 §4.3) — fail-closed.
@@ -35,11 +36,11 @@ final readonly class AuthBridgeVerifier implements AssertionVerifierInterface
         #[\SensitiveParameter]
         private string $secret,
     ) {
-        if (strlen($this->secret) < Constant::MIN_SECRET_BYTES) {
+        if (!KeyMaterial::isStrong($this->secret, Constant::MIN_SECRET_BYTES)) {
             throw new MissingAuthSecretException(sprintf(
-                'The %s secret is missing or weaker than %d bytes; refusing to initialize the bridge.',
+                'The %s secret is missing or weaker than %s; refusing to initialize the bridge.',
                 Constant::SECRET_ENV_KEY,
-                Constant::MIN_SECRET_BYTES,
+                KeyMaterial::rule(Constant::MIN_SECRET_BYTES),
             ));
         }
     }
