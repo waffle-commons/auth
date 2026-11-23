@@ -4,16 +4,21 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Auth\Codec;
 
+use Waffle\Commons\Utils\Codec\Base64Url as SharedBase64Url;
+
 /**
- * Unpadded Base64-URL codec (RFC 4648 §5) shared by the assertion, JWT,
+ * Unpadded Base64-URL codec (RFC 4648 §5) used by the assertion, JWT,
  * and OAuth transaction wire formats. Pure functions — no state.
+ *
+ * It delegates to utils' {@see SharedBase64Url}, the one copy the security
+ * paths share, so a change to the strict-decode rule lands in one place.
  */
 final readonly class Base64Url
 {
     /** Encodes binary data to unpadded base64url. */
     public static function encode(string $binary): string
     {
-        return rtrim(strtr(base64_encode($binary), '+/', '-_'), '=');
+        return SharedBase64Url::encode($binary);
     }
 
     /**
@@ -22,12 +27,6 @@ final readonly class Base64Url
      */
     public static function decode(string $value): ?string
     {
-        $padded = strtr($value, '-_', '+/');
-        $padLength = (4 - (strlen($padded) % 4)) % 4;
-        $padded .= str_repeat('=', $padLength);
-
-        $decoded = base64_decode($padded, strict: true);
-
-        return $decoded === false ? null : $decoded;
+        return SharedBase64Url::decode($value);
     }
 }
