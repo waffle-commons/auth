@@ -283,8 +283,9 @@ final class WebAuthnLibAdapter implements WebAuthnVerifierInterface
      * @throws \Symfony\Component\Serializer\Exception\ExceptionInterface When the
      *         library's serializer rejects the JSON shape.
      */
-    private function deserializeResponse(string $clientResponseJson): AuthenticatorAttestationResponse|AuthenticatorAssertionResponse
-    {
+    private function deserializeResponse(
+        string $clientResponseJson,
+    ): AuthenticatorAttestationResponse|AuthenticatorAssertionResponse {
         $credential = $this->serializer->deserialize($clientResponseJson, PublicKeyCredential::class, 'json');
 
         $response = $credential->response;

@@ -150,13 +150,15 @@ final class WebAuthnCeremonyHardeningTest extends TestCase
         $ceremony = new WebAuthnCeremony($verifier, $credentials, decoySecret: self::DECOY_KEY_MATERIAL);
 
         $ceremony->startAuthentication('alice');
-        self::assertSame([$enrolled], $verifier->allowed);
-
+        $enrolledLogin = $verifier->allowed;
         $ceremony->startAuthentication('');
-        self::assertSame([], $verifier->allowed);
-
+        $discoverableLogin = $verifier->allowed;
         new WebAuthnCeremony($verifier, $credentials)->startAuthentication('unknown-handle');
-        self::assertSame([], $verifier->allowed);
+        $withoutDecoySecret = $verifier->allowed;
+
+        self::assertSame([$enrolled], $enrolledLogin);
+        self::assertSame([], $discoverableLogin);
+        self::assertSame([], $withoutDecoySecret);
     }
 
     public function testAShortDecoySecretAbortsConstruction(): void
