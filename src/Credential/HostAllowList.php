@@ -128,7 +128,8 @@ final readonly class HostAllowList
         $host = $parts['host'] ?? '';
         $path = $parts['path'] ?? '';
         $defaultPort = DefaultPort::web($scheme);
-        $hasExtras = array_diff_key($parts, self::ENTRY_COMPONENTS) !== [];
+        $extras = array_diff_key($parts, self::ENTRY_COMPONENTS);
+        $hasExtras = $extras !== [];
 
         if ($host === '' || $defaultPort === null || $hasExtras || $path !== '' && $path !== '/') {
             throw self::invalid($entry);
