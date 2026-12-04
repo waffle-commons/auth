@@ -26,10 +26,11 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A04-09 (LOW, auth).
 - S-A07-05 (LOW, auth).
 - S-A03-04 (LOW, auth).
+- Dependencies: `web-auth/webauthn-lib` `^5.3.13` and `symfony/serializer` `^8.1.12`, the first releases without the published advisories (six on webauthn-lib, CVE-2026-133752 and CVE-2026-133761 on serializer), so a project can no longer resolve an affected version.
 
 ### Changed
 - Depends on `waffle-commons/utils` (allowed by the perimeter).
-- CI: TruffleHog v3.100.0 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
+- CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.20.13, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
 - Three method-level `#[WorkerSafe]` marks on writes through the injected PSR-16 store are gone: with `Psr\` among igor's safe namespaces, igor no longer flags them.
