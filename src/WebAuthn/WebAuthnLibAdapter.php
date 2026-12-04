@@ -48,7 +48,7 @@ use Webauthn\TrustPath\EmptyTrustPath;
  *
  * The library exposes its option/response objects through typed serializers, so
  * the only `string`→object boundary is the client-supplied JSON, which is fed
- * straight to the serializer and never read as raw `mixed`.
+ * straight to the serializer and never read as an untyped value.
  */
 final class WebAuthnLibAdapter implements WebAuthnVerifierInterface
 {
@@ -283,8 +283,9 @@ final class WebAuthnLibAdapter implements WebAuthnVerifierInterface
      * @throws \Symfony\Component\Serializer\Exception\ExceptionInterface When the
      *         library's serializer rejects the JSON shape.
      */
-    private function deserializeResponse(string $clientResponseJson): AuthenticatorAttestationResponse|AuthenticatorAssertionResponse
-    {
+    private function deserializeResponse(
+        string $clientResponseJson,
+    ): AuthenticatorAttestationResponse|AuthenticatorAssertionResponse {
         $credential = $this->serializer->deserialize($clientResponseJson, PublicKeyCredential::class, 'json');
 
         $response = $credential->response;

@@ -53,10 +53,33 @@ composer require waffle-commons/auth
 ## 🔐 Security mandates (RFC-021 §5)
 
 - Every MAC/secret comparison uses `hash_equals()` — constant time, zero exceptions.
+- **Basic credentials:** every configured value must be printable ASCII with no leading or trailing
+  space; a control character (NUL, tab, newline, DEL, …) or a non-ASCII character (a fullwidth `＄`, …)
+  aborts construction (`InvalidCredentialConfigurationException`, naming the username only). A value that
+  contains `$` anywhere, starts with a `{SCHEME}` prefix (`{SSHA}`, `{CRYPT}`, …), or has the DES crypt(3)
+  shape (13 characters, or 20 starting with `_`, from `./0-9A-Za-z`), is always a password hash, never an
+  opaque token, so an opaque token must not contain `$` or start with `{`. A bare hex or base64 digest
+  cannot be told from a token and is compared as one: configure hashes in a format PHP's `password_verify()`
+  supports. A hash format `BasicAuthenticator` does not verify (yescrypt `$y$`, scrypt `$7$`, DES, any
+  `{SCHEME}` value, Django `pbkdf2_sha256$…`, Werkzeug `pbkdf2:sha256:…$…` or `scrypt:…$…`, …) never
+  authenticates; a bcrypt cost outside 4–14 (the PHP default 12 is inside it), a SHA-crypt (`$5$`, `$6$`)
+  `rounds=` count outside 1–1,000,000 (the default is 5,000), or an Argon2
+  memory, time or thread cost outside the accepted range (memory 8 KiB per lane to 256 MiB, time 1 to 8,
+  threads 1 to 16, each a plain decimal number; the PHP defaults 64 MiB, 4, 1 are inside it), aborts
+  construction (`InvalidCredentialConfigurationException`). The caps keep the dummy hash built at
+  construction under about 2 s; the far larger maxima `password_hash()` itself accepts are refused.
 - **Fail-closed boot:** missing/empty/short (< 32 bytes) `WAFFLE_AUTH_SECRET` ⇒
   `MissingAuthSecretException` aborts the kernel.
 - **Anti-replay:** assertions carry `iat`/`exp` with a strict ≤ 5 s window and a keyed
   client-IP hash (`iph`); OAuth `state`/`nonce` ride a signed, short-TTL cookie.
+- **WebAuthn stores and repositories (app-provided):** the login challenge store
+  (`WebAuthnChallengeStoreInterface`) and the registration store (`WebAuthnRegistrationStoreInterface`)
+  return each ceremony's options at most once and expire them (no longer than the options' `timeout`;
+  five minutes is a sensible ceiling). A `CredentialRepositoryInterface` implementation MUST enforce a
+  unique credential id on `save()` (a unique index, or an insert that fails when the id exists): the
+  ceremony's own lookup before saving cannot close the gap between two concurrent registrations. A
+  repository that also implements `SignCountCompareAndSetInterface` gets an atomic sign-counter update;
+  without it, `WebAuthnAuthenticator` warns once at construction through its optional PSR-3 logger.
 - **Stateless:** no `$_SESSION`, no superglobals, no static state; the `SecurityContext`
   resets every worker loop; `igor-php` green.
 

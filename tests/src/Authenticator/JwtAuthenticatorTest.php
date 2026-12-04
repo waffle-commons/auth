@@ -19,7 +19,7 @@ final class JwtAuthenticatorTest extends AbstractTestCase
 {
     private static function sharedSecret(): string
     {
-        return str_repeat('waffle-uab*', 4);
+        return 'waffle.uab.test-secret.0123456789.abcdefghij';
     }
 
     public function testSupportsOnlyBearerHeaders(): void

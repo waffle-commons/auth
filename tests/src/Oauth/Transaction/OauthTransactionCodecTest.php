@@ -17,7 +17,7 @@ final class OauthTransactionCodecTest extends AbstractTestCase
 {
     private static function sharedSecret(): string
     {
-        return str_repeat('waffle-uab*', 4);
+        return 'waffle.uab-test:0123456789-abcdefghij.KLMN';
     }
 
     public function testRoundTripsATransaction(): void

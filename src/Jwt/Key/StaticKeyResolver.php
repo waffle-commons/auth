@@ -8,6 +8,7 @@ use Waffle\Commons\Auth\Exception\InvalidTokenException;
 use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Contracts\Auth\Constant;
 use Waffle\Commons\Contracts\Auth\Token\KeyResolverInterface;
+use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**
  * Static key material (RFC-021 §4.4): a configured shared secret per
@@ -15,12 +16,17 @@ use Waffle\Commons\Contracts\Auth\Token\KeyResolverInterface;
  * `kid` hint is ignored; static deployments pin exactly one key per
  * algorithm.
  *
- * Fail-closed boot: an HS-family shared secret shorter than
- * `Constant::MIN_SECRET_BYTES` aborts construction, matching every sibling
- * secret-consumer in this package (`AuthBridgeSigner`, `AuthBridgeVerifier`,
- * `OauthTransactionCodec`). Scoped to HS-family algorithms only — RSA/ECDSA
- * keys are PEM material, not a raw HMAC secret, so the byte floor doesn't
- * apply to them.
+ * Fail-closed boot: an HS-family shared secret that carries fewer than
+ * `Constant::MIN_SECRET_BYTES` bytes of key material aborts construction,
+ * under the shared rule of {@see KeyMaterial}: a key written entirely in hex
+ * (even length) is decoded first, then one in strict base64 or base64url;
+ * any other key counts as raw bytes. The material must also hold at least 10
+ * distinct bytes and no repeated 8-byte sequence, and neither the key nor its
+ * decoded material may contain `changeme` in any case. `random_bytes(32)`,
+ * its hex and its base64 all pass; 32 hex characters (16 bytes) do not.
+ * Scoped to HS-family algorithms only — RSA/ECDSA keys are PEM material, not
+ * a raw HMAC secret, so the rule doesn't apply to them. The resolver always
+ * returns the key as configured, never the decoded material.
  */
 final readonly class StaticKeyResolver implements KeyResolverInterface
 {
@@ -28,7 +34,7 @@ final readonly class StaticKeyResolver implements KeyResolverInterface
      * @param array<string, string> $keysByAlgorithm Algorithm → key material
      *        (shared secret for HS256, PEM public key for RS256).
      * @throws MissingAuthSecretException Fail-closed boot when an HS* secret
-     *         is missing, empty, or shorter than `Constant::MIN_SECRET_BYTES`.
+     *         is missing, empty, or carries too little key material.
      */
     public function __construct(
         #[\SensitiveParameter]
@@ -39,11 +45,12 @@ final readonly class StaticKeyResolver implements KeyResolverInterface
                 continue;
             }
 
-            if (strlen($key) < Constant::MIN_SECRET_BYTES) {
+            if (!KeyMaterial::isStrong($key, Constant::MIN_SECRET_BYTES)) {
                 throw new MissingAuthSecretException(sprintf(
-                    'The static key for algorithm "%s" is missing or weaker than %d bytes; refusing to initialize the resolver.',
+                    'The static key for algorithm "%s" is missing or weaker than %s; refusing to initialize the '
+                    . 'resolver.',
                     $algorithm,
-                    Constant::MIN_SECRET_BYTES,
+                    KeyMaterial::rule(Constant::MIN_SECRET_BYTES),
                 ));
             }
         }

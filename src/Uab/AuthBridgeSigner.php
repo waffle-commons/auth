@@ -9,6 +9,7 @@ use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Contracts\Auth\Assertion\AssertionSignerInterface;
 use Waffle\Commons\Contracts\Auth\Assertion\UserAssertionInterface;
 use Waffle\Commons\Contracts\Auth\Constant;
+use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**
  * Signs Gateway Assertions (RFC-021 §4.3).
@@ -19,7 +20,8 @@ use Waffle\Commons\Contracts\Auth\Constant;
  *
  * Fail-closed boot (RFC-021 §4.2): construction aborts with
  * `MissingAuthSecretException` when the secret is missing, empty, or
- * shorter than 32 bytes (256 bits).
+ * carries fewer than 32 bytes of key material under {@see KeyMaterial}
+ * (a hex or base64 secret is decoded first).
  */
 final readonly class AuthBridgeSigner implements AssertionSignerInterface
 {
@@ -32,11 +34,11 @@ final readonly class AuthBridgeSigner implements AssertionSignerInterface
         #[\SensitiveParameter]
         private string $secret,
     ) {
-        if (strlen($this->secret) < Constant::MIN_SECRET_BYTES) {
+        if (!KeyMaterial::isStrong($this->secret, Constant::MIN_SECRET_BYTES)) {
             throw new MissingAuthSecretException(sprintf(
-                'The %s secret is missing or weaker than %d bytes; refusing to initialize the bridge.',
+                'The %s secret is missing or weaker than %s; refusing to initialize the bridge.',
                 Constant::SECRET_ENV_KEY,
-                Constant::MIN_SECRET_BYTES,
+                KeyMaterial::rule(Constant::MIN_SECRET_BYTES),
             ));
         }
     }

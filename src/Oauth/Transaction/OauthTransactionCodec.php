@@ -9,6 +9,7 @@ use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Auth\Exception\OauthException;
 use Waffle\Commons\Contracts\Auth\Constant;
+use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**
  * Signs and re-opens OAuth transactions carried in the `WAFFLE_OAUTH_TX`
@@ -29,11 +30,11 @@ final readonly class OauthTransactionCodec
         private string $secret,
         private int $ttl = Constant::OAUTH_TRANSACTION_TTL,
     ) {
-        if (strlen($this->secret) < Constant::MIN_SECRET_BYTES) {
+        if (!KeyMaterial::isStrong($this->secret, Constant::MIN_SECRET_BYTES)) {
             throw new MissingAuthSecretException(sprintf(
-                'The %s secret is missing or weaker than %d bytes; refusing to initialize the OAuth codec.',
+                'The %s secret is missing or weaker than %s; refusing to initialize the OAuth codec.',
                 Constant::SECRET_ENV_KEY,
-                Constant::MIN_SECRET_BYTES,
+                KeyMaterial::rule(Constant::MIN_SECRET_BYTES),
             ));
         }
     }

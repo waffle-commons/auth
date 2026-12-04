@@ -29,6 +29,7 @@ namespace = "Waffle\\Commons\\Auth"
 permit = [
     "Waffle\\Commons\\Auth\\**",
     "Waffle\\Commons\\Contracts\\**",
+    "Waffle\\Commons\\Utils\\**",
     # AUTH-01 (WebAuthn / passkeys): the audited cryptographic library wrapped
     # exclusively by src/WebAuthn/WebAuthnLibAdapter.php. The Symfony surface is
     # narrowed to exactly the two namespaces the adapter imports: the library's

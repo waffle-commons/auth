@@ -31,9 +31,19 @@ final readonly class OauthClient implements OauthClientInterface
         private StreamFactoryInterface $streams,
     ) {}
 
+    /**
+     * The three values end up in the browser's redirect URL by protocol design,
+     * but are kept out of server-side traces like the transaction that holds them.
+     */
     #[\Override]
-    public function createAuthorizationUrl(string $state, string $nonce, string $codeChallenge): string
-    {
+    public function createAuthorizationUrl(
+        #[\SensitiveParameter]
+        string $state,
+        #[\SensitiveParameter]
+        string $nonce,
+        #[\SensitiveParameter]
+        string $codeChallenge,
+    ): string {
         $query = http_build_query([
             'response_type' => 'code',
             'client_id' => $this->config->clientId,
@@ -52,8 +62,12 @@ final readonly class OauthClient implements OauthClientInterface
     }
 
     #[\Override]
-    public function exchangeCode(string $code, string $codeVerifier): TokenSetInterface
-    {
+    public function exchangeCode(
+        #[\SensitiveParameter]
+        string $code,
+        #[\SensitiveParameter]
+        string $codeVerifier,
+    ): TokenSetInterface {
         return $this->requestTokens([
             'grant_type' => 'authorization_code',
             'code' => $code,
@@ -117,7 +131,7 @@ final readonly class OauthClient implements OauthClientInterface
             throw new OauthException('OAuth token response must be a JSON object.');
         }
 
-        /** @var array<string, mixed> $data */
+        /** @var array<string, scalar|array|null> $data */
         if ($response->getStatusCode() !== 200 || ($data['error'] ?? null) !== null) {
             $error = $data['error'] ?? null;
             throw new OauthException(sprintf(

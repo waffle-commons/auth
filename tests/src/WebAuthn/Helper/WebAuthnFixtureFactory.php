@@ -281,10 +281,6 @@ final class WebAuthnFixtureFactory
             throw new RuntimeException('Invalid fixed EC key component for the WebAuthn fixture.');
         }
 
-        if ($raw === '') {
-            throw new RuntimeException('Empty fixed EC key component for the WebAuthn fixture.');
-        }
-
         return $raw;
     }
 }
