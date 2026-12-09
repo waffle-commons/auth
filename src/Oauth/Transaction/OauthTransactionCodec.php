@@ -12,8 +12,8 @@ use Waffle\Commons\Contracts\Auth\Constant;
 use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**
- * Signs and re-opens OAuth transactions carried in the `WAFFLE_OAUTH_TX`
- * cookie (RFC-021 §4.5) — the stateless replacement for a server-side
+ * Signs and re-opens OAuth transactions carried in a cookie the application
+ * names (RFC-021 §4.5) — the stateless replacement for a server-side
  * session. Wire format mirrors the assertion protocol:
  * `base64url(JSON).hex(HMAC-SHA256)`, with a strict issuance TTL
  * (10 minutes by default) bounding the replay window.
