@@ -50,7 +50,7 @@ use Webauthn\TrustPath\EmptyTrustPath;
  * the only `string`→object boundary is the client-supplied JSON, which is fed
  * straight to the serializer and never read as an untyped value.
  */
-final class WebAuthnLibAdapter implements WebAuthnVerifierInterface
+final readonly class WebAuthnLibAdapter implements WebAuthnVerifierInterface
 {
     /**
      * COSE algorithm identifier for ECDSA over P-256 with SHA-256 (ES256),

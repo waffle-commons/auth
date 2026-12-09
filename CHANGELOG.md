@@ -43,6 +43,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
   - `TokenSet::isExpired()` requires the caller's time: the set no longer reads the system clock (D-024).
   - `WebAuthnAuthenticator` and `WebAuthnCeremony` take the contracts' WebAuthn stores and compare-and-set interface. Auth's own `SignCountCompareAndSetInterface` and `WebAuthnRegistrationStoreInterface`, added during this release, are gone (D-037, D-038). `WebAuthnAuthenticator::CEREMONY_HEADER` is the contract's constant (D-040).
   - `UserIdentity::$claims` is typed `array<string, scalar|array|null>` (D-015).
+- `WebAuthn\WebAuthnLibAdapter` is a `readonly` class: its constructor sets everything it holds, once. A container now locks on every boot (D-076), so its dev-mode compliance scan (DIAG-02) checks each shared service, and it refused the adapter's plain properties.
 - Depends on `waffle-commons/utils` (allowed by the perimeter).
 - CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.21.4, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
