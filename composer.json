@@ -32,7 +32,7 @@
         "psr/simple-cache": "^3.0",
         "waffle-commons/contracts": "self.version",
         "waffle-commons/utils": "self.version",
-        "web-auth/webauthn-lib": "^5.3.13",
+        "web-auth/webauthn-lib": "^5.3.18",
         "symfony/serializer": "^8.1.12",
         "symfony/uid": "^8.1"
     },

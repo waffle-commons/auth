@@ -6,9 +6,11 @@ namespace Waffle\Commons\Auth\Credential;
 
 use Psr\Http\Message\RequestInterface;
 use Psr\SimpleCache\CacheInterface;
+use Waffle\Commons\Auth\Exception\ClientCredentialsException;
 use Waffle\Commons\Auth\Exception\OauthException;
 use Waffle\Commons\Contracts\Auth\Constant;
 use Waffle\Commons\Contracts\Auth\CredentialsProviderInterface;
+use Waffle\Commons\Contracts\Auth\Exception\OauthExceptionInterface;
 use Waffle\Commons\Contracts\Auth\Oauth\OauthClientInterface;
 
 /**
@@ -56,8 +58,9 @@ final readonly class ClientCredentialsProvider implements CredentialsProviderInt
     }
 
     /**
-     * @throws \Waffle\Commons\Contracts\Auth\Exception\OauthExceptionInterface
-     *         Grant failure, or a cache backend rejecting the configured key.
+     * @throws ClientCredentialsException Grant failure, or a cache backend
+     *         rejecting the configured key: an OAuth failure that is also a
+     *         PSR-18 ClientExceptionInterface (D-013).
      * @throws \InvalidArgumentException PSR-7 rejected an internally built
      *         header — a wiring fault, never request data.
      */
@@ -68,7 +71,13 @@ final readonly class ClientCredentialsProvider implements CredentialsProviderInt
             return $request;
         }
 
-        return $request->withHeader(Constant::AUTHORIZATION_HEADER, Constant::BEARER_PREFIX . $this->accessToken());
+        try {
+            $token = $this->accessToken();
+        } catch (OauthExceptionInterface $e) {
+            throw new ClientCredentialsException($e->getMessage(), (int) $e->getCode(), $e);
+        }
+
+        return $request->withHeader(Constant::AUTHORIZATION_HEADER, Constant::BEARER_PREFIX . $token);
     }
 
     /**

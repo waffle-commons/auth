@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace WaffleTests\Commons\Auth\WebAuthn\Helper;
 
-use Waffle\Commons\Auth\WebAuthn\SignCountCompareAndSetInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\CredentialRepositoryInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\RegisteredCredentialInterface;
+use Waffle\Commons\Contracts\Auth\WebAuthn\SignCountCompareAndSetInterface;
 
 /**
  * In-memory repository with an atomic counter update. `$concurrentSignCount`

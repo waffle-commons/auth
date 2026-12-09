@@ -12,8 +12,10 @@ use Waffle\Commons\Contracts\Auth\Constant;
 use Waffle\Commons\Contracts\Auth\WebAuthn\AssertionOptionsInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\CredentialRepositoryInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\Exception\InvalidWebAuthnRegistrationExceptionInterface;
+use Waffle\Commons\Contracts\Auth\WebAuthn\Exception\WebAuthnExceptionInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\RegisteredCredentialInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\RegistrationOptionsInterface;
+use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnRegistrationStoreInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnUserInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnVerifierInterface;
 use Waffle\Commons\Utils\Security\KeyMaterial;
@@ -72,6 +74,8 @@ final readonly class WebAuthnCeremony
     /**
      * Build registration options for enrolling a new passkey, excluding the
      * user's already-enrolled credentials to prevent double-registration.
+     *
+     * @throws WebAuthnExceptionInterface The options cannot be built (fail-closed).
      */
     public function startRegistration(WebAuthnUserInterface $user): RegistrationOptionsInterface
     {
@@ -144,6 +148,8 @@ final readonly class WebAuthnCeremony
      * configured, an unknown non-empty handle gets one deterministic decoy
      * descriptor instead of an empty list, so the response does not tell
      * enrolled and unknown handles apart.
+     *
+     * @throws WebAuthnExceptionInterface The options cannot be built (fail-closed).
      */
     public function startAuthentication(string $userHandle): AssertionOptionsInterface
     {

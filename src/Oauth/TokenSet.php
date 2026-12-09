@@ -70,13 +70,12 @@ final readonly class TokenSet implements TokenSetInterface
         );
     }
 
+    /**
+     * The time is the caller's clock's now(), in Unix seconds: the set never reads the system clock (D-024).
+     */
     #[\Override]
-    public function isExpired(?int $now = null): bool
+    public function isExpired(int $now): bool
     {
-        if ($this->expiresIn === null) {
-            return false;
-        }
-
-        return ($now ?? time()) >= ($this->issuedAt + $this->expiresIn);
+        return $this->expiresIn !== null && $now >= ($this->issuedAt + $this->expiresIn);
     }
 }

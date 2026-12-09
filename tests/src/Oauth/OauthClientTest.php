@@ -92,7 +92,7 @@ final class OauthClientTest extends AbstractTestCase
         self::assertSame('idt-456', $tokens->idToken);
         self::assertSame('rt-789', $tokens->refreshToken);
         self::assertSame(3_600, $tokens->expiresIn);
-        self::assertFalse($tokens->isExpired());
+        self::assertFalse($tokens->isExpired(time()));
 
         $sent = self::sent($http);
         self::assertSame('POST', $sent->getMethod());

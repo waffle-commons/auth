@@ -11,8 +11,12 @@ use Psr\Log\LoggerInterface;
 use Waffle\Commons\Auth\Identity\UserIdentity;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnAssertionException;
 use Waffle\Commons\Contracts\Auth\AuthenticatorInterface;
+use Waffle\Commons\Contracts\Auth\Constant;
 use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\CredentialRepositoryInterface;
+use Waffle\Commons\Contracts\Auth\WebAuthn\Exception\InvalidWebAuthnAssertionExceptionInterface;
+use Waffle\Commons\Contracts\Auth\WebAuthn\SignCountCompareAndSetInterface;
+use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnChallengeStoreInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnVerifierInterface;
 
 use function is_string;
@@ -35,8 +39,8 @@ use function is_string;
  */
 final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
 {
-    /** Header naming the pending login ceremony whose options were issued by the server. */
-    public const string CEREMONY_HEADER = 'X-Wfl-Webauthn-Ceremony';
+    /** Header naming the pending login ceremony whose options were issued by the server: the contract's (D-040). */
+    public const string CEREMONY_HEADER = Constant::WEBAUTHN_CEREMONY_HEADER;
 
     private const string NO_COMPARE_AND_SET_WARNING =
         'The WebAuthn credential repository {repository} does not '
@@ -109,6 +113,7 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
      * authenticator used concurrently, rejected fail-closed.
      *
      * @throws InvalidWebAuthnAssertionException The compare-and-set lost the race.
+     * @throws InvalidWebAuthnAssertionExceptionInterface The repository refused a counter that does not advance.
      */
     private function advanceSignCount(string $credentialId, int $storedSignCount, int $newSignCount): void
     {

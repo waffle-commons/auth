@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace WaffleTests\Commons\Auth\Exception;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use Waffle\Commons\Auth\Exception\AuthenticationChallengeException;
 use Waffle\Commons\Auth\Exception\AuthenticationException;
 use Waffle\Commons\Auth\Exception\AuthException;
 use Waffle\Commons\Auth\Exception\ClientIpHijackingException;
@@ -14,6 +15,7 @@ use Waffle\Commons\Auth\Exception\InvalidTokenException;
 use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Auth\Exception\OauthException;
 use Waffle\Commons\Auth\Exception\SignatureVerificationException;
+use Waffle\Commons\Contracts\Auth\Exception\AuthenticationChallengeExceptionInterface;
 use Waffle\Commons\Contracts\Auth\Exception\AuthenticationExceptionInterface;
 use Waffle\Commons\Contracts\Auth\Exception\AuthExceptionInterface;
 use Waffle\Commons\Contracts\Auth\Exception\ClientIpHijackingExceptionInterface;
@@ -37,6 +39,7 @@ use WaffleTests\Commons\Auth\AbstractTestCase;
 #[CoversClass(ExpiredAssertionException::class)]
 #[CoversClass(ClientIpHijackingException::class)]
 #[CoversClass(InvalidTokenException::class)]
+#[CoversClass(AuthenticationChallengeException::class)]
 #[CoversClass(OauthException::class)]
 final class ExceptionHierarchyTest extends AbstractTestCase
 {
@@ -51,6 +54,20 @@ final class ExceptionHierarchyTest extends AbstractTestCase
         self::assertSame(403, new ClientIpHijackingException('m')->getCode());
         self::assertSame(401, new InvalidTokenException('m')->getCode());
         self::assertSame(502, new OauthException('m')->getCode());
+    }
+
+    public function testThe401sOfTheStandardSchemesCarryTheirChallenge(): void
+    {
+        // RFC 9110 §11.6.1: a 401 sends at least one challenge; a bearer failure raised outside the authenticator
+        // names no realm (RFC 6750 §3 makes it optional).
+        $bearer = new InvalidTokenException('m');
+        $basic = new AuthenticationChallengeException('m', 'Basic realm="api", charset="UTF-8"');
+
+        self::assertInstanceOf(AuthenticationChallengeExceptionInterface::class, $bearer);
+        self::assertSame('Bearer error="invalid_token"', $bearer->challenge());
+        self::assertInstanceOf(AuthenticationExceptionInterface::class, $basic);
+        self::assertSame('Basic realm="api", charset="UTF-8"', $basic->challenge());
+        self::assertSame(401, $basic->getCode());
     }
 
     public function testEveryExceptionImplementsItsContractMarker(): void

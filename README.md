@@ -72,8 +72,8 @@ composer require waffle-commons/auth
   `MissingAuthSecretException` aborts the kernel.
 - **Anti-replay:** assertions carry `iat`/`exp` with a strict ≤ 5 s window and a keyed
   client-IP hash (`iph`); OAuth `state`/`nonce` ride a signed, short-TTL cookie.
-- **WebAuthn stores and repositories (app-provided):** the login challenge store
-  (`WebAuthnChallengeStoreInterface`) and the registration store (`WebAuthnRegistrationStoreInterface`)
+- **WebAuthn stores and repositories (app-provided, all in `Waffle\Commons\Contracts\Auth\WebAuthn`):** the
+  login challenge store (`WebAuthnChallengeStoreInterface`) and the registration store (`WebAuthnRegistrationStoreInterface`)
   return each ceremony's options at most once and expire them (no longer than the options' `timeout`;
   five minutes is a sensible ceiling). A `CredentialRepositoryInterface` implementation MUST enforce a
   unique credential id on `save()` (a unique index, or an insert that fails when the id exists): the

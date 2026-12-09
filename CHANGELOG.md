@@ -7,7 +7,15 @@ Released in lockstep with the Waffle Commons umbrella tag.
 
 ## [Unreleased]
 
+### Added
+- `JwtAuthenticator` and `BasicAuthenticator` take an optional `realm` (default `api`). A rejection carries the scheme's `WWW-Authenticate` challenge through the contracts' `AuthenticationChallengeExceptionInterface`: `Bearer realm="…", error="invalid_token"` on `InvalidTokenException` (RFC 6750 §3), `Basic realm="…", charset="UTF-8"` on the new `AuthenticationChallengeException` (RFC 7617 §2). A realm a quoted header value cannot carry is refused at construction (FRZ-03).
+- `Exception\ClientCredentialsException`: an OAuth failure that is also a PSR-18 `ClientExceptionInterface` (D-013).
+
+### Deprecated
+- `WebAuthn\WebAuthnChallengeStoreInterface`: the store is a contract, `Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnChallengeStoreInterface`, which this one extends until it is removed in 1.0.0-RC1 (D-039).
+
 ### Security
+- `web-auth/webauthn-lib` 5.3.18 (GHSA-3m9m-888v-4275: an `x5c` sent as a CBOR map bypassed attestation chain validation); the floor is now `^5.3.18`. The lock also takes `spomky-labs/cbor-php` 3.5.0 and `spomky-labs/pki-framework` 1.6.4, which fix the advisories published on 2026-12-05 (memory exhaustion in CBOR decoding, and the name, path and policy checks of certificate chains).
 - S-A01-01.
 - S-B1-02 (MEDIUM, queue).
 - S-B1-07 (LOW, queue).
@@ -29,6 +37,12 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - Dependencies: `web-auth/webauthn-lib` `^5.3.13` and `symfony/serializer` `^8.1.12`, the first releases without the published advisories (six on webauthn-lib, CVE-2026-133752 and CVE-2026-133761 on serializer), so a project can no longer resolve an affected version.
 
 ### Changed
+- **The 0.1.0-beta8 auth contracts (FRZ-01).**
+  - `JwtAuthenticator` and `BasicAuthenticator` match their scheme name case-insensitively, followed by one or more spaces (RFC 9110 §11.1, D-011, D-012).
+  - `ClientCredentialsProvider` throws `ClientCredentialsException` when the grant fails, instead of `OauthException`, and `AuthenticatedSettlingClient::settleRequests()` settles a request a provider refuses as that failure instead of throwing: the rest of the batch still goes out (D-013).
+  - `TokenSet::isExpired()` requires the caller's time: the set no longer reads the system clock (D-024).
+  - `WebAuthnAuthenticator` and `WebAuthnCeremony` take the contracts' WebAuthn stores and compare-and-set interface. Auth's own `SignCountCompareAndSetInterface` and `WebAuthnRegistrationStoreInterface`, added during this release, are gone (D-037, D-038). `WebAuthnAuthenticator::CEREMONY_HEADER` is the contract's constant (D-040).
+  - `UserIdentity::$claims` is typed `array<string, scalar|array|null>` (D-015).
 - Depends on `waffle-commons/utils` (allowed by the perimeter).
 - CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.21.4, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.

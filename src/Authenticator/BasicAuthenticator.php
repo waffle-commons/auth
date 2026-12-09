@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Waffle\Commons\Auth\Authenticator;
 
 use Psr\Http\Message\ServerRequestInterface;
-use Waffle\Commons\Auth\Exception\AuthenticationException;
+use Waffle\Commons\Auth\Exception\AuthenticationChallengeException;
 use Waffle\Commons\Auth\Exception\InvalidCredentialConfigurationException;
 use Waffle\Commons\Auth\Identity\UserIdentity;
 use Waffle\Commons\Contracts\Auth\AuthenticatorInterface;
@@ -45,6 +45,11 @@ use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
  * Argon2 memory, time or thread cost that is not a plain decimal number within
  * memory 8 KiB per thread to 256 MiB, time 1-8 and threads 1-16) aborts
  * construction with an {@see InvalidCredentialConfigurationException}.
+ *
+ * The scheme name matches case-insensitively, followed by one or more spaces
+ * (RFC 9110 §11.1, D-012). A rejection is an
+ * {@see AuthenticationChallengeException} carrying the scheme's challenge,
+ * `Basic realm="…", charset="UTF-8"`, with the configured realm (RFC 7617 §2).
  */
 final readonly class BasicAuthenticator implements AuthenticatorInterface
 {
@@ -128,42 +133,52 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      */
     private string $dummyHash;
 
+    /** The `WWW-Authenticate` challenge a rejection answers with (RFC 7617 §2). */
+    private string $challenge;
+
     /**
      * @param array<string, string> $users     Map of username → password hash
      *                                         (preferred) or opaque token.
      * @param list<string>          $roles     Roles granted to every Basic
      *                                         identity (scheme-level grant).
+     * @param string                $realm     The protection space the
+     *                                         challenge of a rejection names:
+     *                                         printable ASCII without `"` or `\`.
      *
      * @throws InvalidCredentialConfigurationException A configured hash whose
      *         parameters its algorithm does not accept.
+     * @throws \InvalidArgumentException A realm a quoted header value cannot
+     *         carry.
      */
     public function __construct(
         #[\SensitiveParameter]
         private array $users,
         private array $roles = [],
+        string $realm = AuthorizationScheme::DEFAULT_REALM,
     ) {
         $this->dummyHash = self::dummyHashFor($this->users);
+        $this->challenge = AuthorizationScheme::basicChallenge($realm);
     }
 
     #[\Override]
     public function supports(ServerRequestInterface $request): bool
     {
-        return str_starts_with($request->getHeaderLine(Constant::AUTHORIZATION_HEADER), Constant::BASIC_PREFIX);
+        return AuthorizationScheme::credentials($request, Constant::BASIC_PREFIX) !== null;
     }
 
     #[\Override]
     public function authenticate(ServerRequestInterface $request): UserIdentityInterface
     {
-        $encoded = substr($request->getHeaderLine(Constant::AUTHORIZATION_HEADER), strlen(Constant::BASIC_PREFIX));
+        $encoded = AuthorizationScheme::credentials($request, Constant::BASIC_PREFIX) ?? '';
 
         $decoded = base64_decode($encoded, strict: true);
         if ($decoded === false) {
-            throw new AuthenticationException('Malformed Basic credentials.');
+            throw new AuthenticationChallengeException('Malformed Basic credentials.', $this->challenge);
         }
 
         $separator = strpos($decoded, ':');
         if ($separator === false) {
-            throw new AuthenticationException('Malformed Basic credentials.');
+            throw new AuthenticationChallengeException('Malformed Basic credentials.', $this->challenge);
         }
 
         $username = substr($decoded, 0, $separator);
@@ -178,14 +193,14 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
         $matches = $this->matches($known, $password);
 
         if (!$isKnownUser || !$matches) {
-            throw new AuthenticationException('Invalid Basic credentials.');
+            throw new AuthenticationChallengeException('Invalid Basic credentials.', $this->challenge);
         }
 
         try {
             return new UserIdentity(subject: $username, roles: $this->roles);
         } catch (\InvalidArgumentException $e) {
             // Empty username — schema violation surfaces as a 401, never a 500.
-            throw new AuthenticationException('Invalid Basic credentials.', previous: $e);
+            throw new AuthenticationChallengeException('Invalid Basic credentials.', $this->challenge, $e);
         }
     }
 

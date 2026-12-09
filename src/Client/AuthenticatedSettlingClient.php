@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Auth\Client;
 
+use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -42,10 +43,37 @@ final readonly class AuthenticatedSettlingClient implements ClientInterface, Set
         return $this->inner->sendRequests($this->authenticated($requests));
     }
 
+    /**
+     * A request whose credentials a provider refuses or cannot attach is not sent: that PSR-18 failure is its
+     * outcome, and the rest of the batch still settles (D-013).
+     */
     #[\Override]
     public function settleRequests(array $requests): array
     {
-        return $this->inner->settleRequests($this->authenticated($requests));
+        $failures = [];
+        $authenticated = [];
+        foreach ($requests as $key => $request) {
+            try {
+                $authenticated[$key] = Credentials::applied($this->providers, $request);
+            } catch (ClientExceptionInterface $failure) {
+                $failures[$key] = $failure;
+            }
+        }
+
+        if ($failures === []) {
+            return $this->inner->settleRequests($authenticated);
+        }
+
+        $settled = $authenticated === [] ? [] : $this->inner->settleRequests($authenticated);
+        $outcomes = [];
+        foreach (array_keys($requests) as $key) {
+            $outcome = $failures[$key] ?? $settled[$key] ?? null;
+            if ($outcome !== null) {
+                $outcomes[$key] = $outcome;
+            }
+        }
+
+        return $outcomes;
     }
 
     #[\Override]
@@ -58,6 +86,8 @@ final readonly class AuthenticatedSettlingClient implements ClientInterface, Set
      * @param array<array-key, RequestInterface> $requests
      *
      * @return array<array-key, RequestInterface> The same keys, in the same order.
+     *
+     * @throws ClientExceptionInterface A provider refused a request, or could not attach its credentials.
      */
     private function authenticated(array $requests): array
     {
