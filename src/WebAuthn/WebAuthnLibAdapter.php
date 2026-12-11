@@ -49,9 +49,19 @@ use Webauthn\TrustPath\EmptyTrustPath;
  * The library exposes its option/response objects through typed serializers, so
  * the only `string`→object boundary is the client-supplied JSON, which is fed
  * straight to the serializer and never read as an untyped value.
+ *
+ * Neither ceremony may run in a cross-origin iframe ([SPK-03]): the relying
+ * party expects none and configures no top-origin validator, so client data
+ * that reports one is refused before the library's checks run.
  */
 final readonly class WebAuthnLibAdapter implements WebAuthnVerifierInterface
 {
+    /**
+     * The message of the refusal of a ceremony that ran in a cross-origin iframe,
+     * which this relying party does not expect (see {@see self::ranInACrossOriginIframe()}).
+     */
+    private const string CROSS_ORIGIN_REFUSED = 'WebAuthn ceremony refused: it ran in a cross-origin iframe.';
+
     /**
      * COSE algorithm identifier for ECDSA over P-256 with SHA-256 (ES256),
      * the mandatory-to-implement passkey algorithm (IANA COSE registry, RFC 9053).
@@ -188,6 +198,9 @@ final readonly class WebAuthnLibAdapter implements WebAuthnVerifierInterface
                     'The client response is not a WebAuthn attestation (registration) response.',
                 );
             }
+            if (self::ranInACrossOriginIframe($response)) {
+                throw new InvalidWebAuthnRegistrationException(self::CROSS_ORIGIN_REFUSED);
+            }
 
             $record = $this->attestationValidator->check($response, $creationOptions, $this->relyingPartyId);
         } catch (InvalidWebAuthnRegistrationException $e) {
@@ -257,6 +270,9 @@ final readonly class WebAuthnLibAdapter implements WebAuthnVerifierInterface
                     'The client response is not a WebAuthn assertion (login) response.',
                 );
             }
+            if (self::ranInACrossOriginIframe($response)) {
+                throw new InvalidWebAuthnAssertionException(self::CROSS_ORIGIN_REFUSED);
+            }
 
             $verified = $this->assertionValidator->check(
                 $this->toCredentialRecord($credential),
@@ -272,6 +288,20 @@ final readonly class WebAuthnLibAdapter implements WebAuthnVerifierInterface
         }
 
         return $verified->counter;
+    }
+
+    /**
+     * Whether the client data reports a ceremony run in an iframe that is not
+     * same-origin with its ancestors: `crossOrigin` set to true, or a
+     * `topOrigin`. A relying party that expects no such ceremony refuses both
+     * (Web Authentication Level 3, §7.1 steps 10 and 11, §7.2 steps 13 and 14).
+     * The library checks `crossOrigin` only when a `topOrigin` is present, so
+     * the adapter checks both itself.
+     */
+    private static function ranInACrossOriginIframe(
+        AuthenticatorAttestationResponse|AuthenticatorAssertionResponse $response,
+    ): bool {
+        return $response->clientDataJSON->crossOrigin || $response->clientDataJSON->topOrigin !== null;
     }
 
     /**

@@ -10,7 +10,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 ### Added
 - `JwtAuthenticator` and `BasicAuthenticator` take an optional `realm` (default `api`). A rejection carries the scheme's `WWW-Authenticate` challenge through the contracts' `AuthenticationChallengeExceptionInterface`: `Bearer realm="…", error="invalid_token"` on `InvalidTokenException` (RFC 6750 §3), `Basic realm="…", charset="UTF-8"` on the new `AuthenticationChallengeException` (RFC 7617 §2). A realm a quoted header value cannot carry is refused at construction (FRZ-03).
 - `Exception\ClientCredentialsException`: an OAuth failure that is also a PSR-18 `ClientExceptionInterface` (D-013).
-- Tests: the literal W3C test vectors of Web Authentication Level 3 (§16, the Recommendation of 25 August 2026) run through `WebAuthnLibAdapter` (SPK-03). Examples 16.2 (ES256, no attestation) and 16.6 (a 1023-byte credential id) register, then authenticate with the credential their registration produced; 16.5 (a ceremony in a cross-origin iframe) is refused. Eight refusals each change one thing against 16.2: the challenge and the user-verification requirement in both ceremonies, the RP ID and the origin at registration, the signature and the signed authenticator data at authentication. The examples with an attestation statement are outside the adapter's scope, since it verifies the `none` format only. The self-signed fixture no longer stands in for the vectors (the beta5 note below).
+- Tests: the literal W3C test vectors of Web Authentication Level 3 (§16, the Recommendation of 25 August 2026) run through `WebAuthnLibAdapter` (SPK-03). Examples 16.2 (ES256, no attestation) and 16.6 (a 1023-byte credential id) register, then authenticate with the credential their registration produced; 16.4 and 16.5 (ceremonies in a cross-origin iframe) are refused, at registration and at authentication. Eight refusals each change one thing against 16.2: the challenge and the user-verification requirement in both ceremonies, the RP ID and the origin at registration, the signature and the signed authenticator data at authentication. The examples with an attestation statement are outside the adapter's scope, since it verifies the `none` format only. The self-signed fixture no longer stands in for the vectors (the beta5 note below).
 
 ### Deprecated
 - `WebAuthn\WebAuthnChallengeStoreInterface`: the store is a contract, `Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnChallengeStoreInterface`, which this one extends until it is removed in 1.0.0-RC1 (D-039).
@@ -35,6 +35,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A04-09 (LOW, auth).
 - S-A07-05 (LOW, auth).
 - S-A03-04 (LOW, auth).
+- SPK-03, W3C example 16.4 (LOW, auth).
 - Dependencies: `web-auth/webauthn-lib` `^5.3.13` and `symfony/serializer` `^8.1.12`, the first releases without the published advisories (six on webauthn-lib, CVE-2026-133752 and CVE-2026-133761 on serializer), so a project can no longer resolve an affected version.
 
 ### Changed

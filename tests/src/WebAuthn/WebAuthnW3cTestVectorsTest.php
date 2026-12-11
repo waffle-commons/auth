@@ -33,7 +33,13 @@ use function strlen;
  * examples come from the specification, so an accept here shows that the adapter reads what a browser and an
  * authenticator send. Each test follows the specification's procedure for relying parties: the registration is
  * validated with the example's challenge, then the authentication with the same challenge input and the
- * credential that the registration produced. Each refusal changes one thing against example 16.2.
+ * credential that the registration produced. Each refusal changes one thing against example 16.2, except those
+ * of examples 16.4 and 16.5.
+ *
+ * Examples 16.4 and 16.5 run in a cross-origin iframe, and the adapter refuses both of their ceremonies. To
+ * reach their authentication, each test registers the example's own attestation with the iframe taken out of
+ * its client data. The "none" attestation signs no client data, so the credential is still the example's. The
+ * assertion that follows signs its client data, and stays literal.
  */
 #[CoversClass(WebAuthnLibAdapter::class)]
 #[CoversClass(RegistrationOptions::class)]
@@ -117,19 +123,75 @@ final class WebAuthnW3cTestVectorsTest extends TestCase
         self::register(self::adapter('required'), W3cTestVectors::NONE_ES256['registration']);
     }
 
-    public function testACeremonyInACrossOriginIframeIsRefused(): void
+    public function testARegistrationInACrossOriginIframeIsRefused(): void
     {
-        // Example 16.5 runs in an iframe of https://example.com: its client data carries crossOrigin and
-        // topOrigin. The adapter configures no top-origin validator, so it accepts no such ceremony.
-        try {
-            self::register(self::adapter(), W3cTestVectors::TOP_ORIGIN['registration']);
-        } catch (InvalidWebAuthnRegistrationException $e) {
-            self::assertStringContainsString('cross-origin', $e->getPrevious()?->getMessage() ?? '');
+        // Example 16.4 runs in an iframe that is not same-origin with its ancestors: its client data sets
+        // crossOrigin to true and names no topOrigin.
+        $this->expectException(InvalidWebAuthnRegistrationException::class);
+        $this->expectExceptionMessage('cross-origin iframe');
 
-            return;
-        }
+        self::register(self::adapter(), W3cTestVectors::CROSS_ORIGIN['registration']);
+    }
 
-        self::fail('A registration made in a cross-origin iframe was accepted.');
+    public function testAnAssertionInACrossOriginIframeIsRefused(): void
+    {
+        $adapter = self::adapter();
+        $credential = self::register($adapter, self::withClientData(
+            W3cTestVectors::CROSS_ORIGIN['registration'],
+            '"crossOrigin":true',
+            '"crossOrigin":false',
+        ));
+        self::assertSame(
+            self::base64Url(W3cTestVectors::CROSS_ORIGIN['registration']['credentialId']),
+            $credential->credentialId(),
+        );
+
+        $this->expectException(InvalidWebAuthnAssertionException::class);
+        $this->expectExceptionMessage('cross-origin iframe');
+
+        self::authenticate($adapter, $credential, W3cTestVectors::CROSS_ORIGIN['authentication']);
+    }
+
+    public function testARegistrationInAnIframeOfAnotherSiteIsRefused(): void
+    {
+        // Example 16.5 runs in an iframe of https://example.com: its client data sets crossOrigin to true and
+        // names that page as its topOrigin.
+        $this->expectException(InvalidWebAuthnRegistrationException::class);
+        $this->expectExceptionMessage('cross-origin iframe');
+
+        self::register(self::adapter(), W3cTestVectors::TOP_ORIGIN['registration']);
+    }
+
+    public function testAnAssertionInAnIframeOfAnotherSiteIsRefused(): void
+    {
+        $adapter = self::adapter();
+        $credential = self::register($adapter, self::withClientData(
+            W3cTestVectors::TOP_ORIGIN['registration'],
+            ',"crossOrigin":true,"topOrigin":"https://example.com"',
+            '',
+        ));
+        self::assertSame(
+            self::base64Url(W3cTestVectors::TOP_ORIGIN['registration']['credentialId']),
+            $credential->credentialId(),
+        );
+
+        $this->expectException(InvalidWebAuthnAssertionException::class);
+        $this->expectExceptionMessage('cross-origin iframe');
+
+        self::authenticate($adapter, $credential, W3cTestVectors::TOP_ORIGIN['authentication']);
+    }
+
+    public function testAClientDataThatNamesATopOriginIsRefusedWhateverItsCrossOrigin(): void
+    {
+        // Example 16.5 with crossOrigin set to false: a topOrigin alone reports a framed ceremony.
+        $this->expectException(InvalidWebAuthnRegistrationException::class);
+        $this->expectExceptionMessage('cross-origin iframe');
+
+        self::register(self::adapter(), self::withClientData(
+            W3cTestVectors::TOP_ORIGIN['registration'],
+            '"crossOrigin":true',
+            '"crossOrigin":false',
+        ));
     }
 
     public function testAnAssertionWithAnAlteredSignatureIsRefused(): void
@@ -260,6 +322,22 @@ final class WebAuthnW3cTestVectorsTest extends TestCase
             $issued->challenge(),
             $challenge,
         ));
+    }
+
+    /**
+     * The example with one change to its client data, made on the JSON text that the client would send.
+     *
+     * @param array{challenge: string, clientDataJSON: string, attestationObject: string, credentialId: string} $example
+     *
+     * @return array{challenge: string, clientDataJSON: string, attestationObject: string, credentialId: string}
+     */
+    private static function withClientData(array $example, string $search, string $replace): array
+    {
+        $count = 0;
+        $clientData = str_replace($search, $replace, self::binary($example['clientDataJSON']), $count);
+        self::assertSame(1, $count, 'The client data carries the changed text exactly once.');
+
+        return [...$example, 'clientDataJSON' => bin2hex($clientData)];
     }
 
     private static function withChallenge(string $json, string $issued, string $challenge): string
