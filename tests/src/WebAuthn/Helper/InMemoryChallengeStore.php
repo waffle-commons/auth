@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace WaffleTests\Commons\Auth\WebAuthn\Helper;
 
-use Waffle\Commons\Auth\WebAuthn\WebAuthnChallengeStoreInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\AssertionOptionsInterface;
+use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnChallengeStoreInterface;
 
 /** Hermetic single-use challenge store standing in for the app's session/cache. */
 final class InMemoryChallengeStore implements WebAuthnChallengeStoreInterface

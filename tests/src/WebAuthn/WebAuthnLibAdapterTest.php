@@ -6,6 +6,7 @@ namespace WaffleTests\Commons\Auth\WebAuthn;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use Waffle\Commons\Auth\WebAuthn\AssertionOptions;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnAssertionException;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnRegistrationException;
@@ -45,6 +46,14 @@ final class WebAuthnLibAdapterTest extends TestCase
     private function user(): WebAuthnUser
     {
         return new WebAuthnUser(WebAuthnFixtureFactory::USER_HANDLE, 'alice', 'Alice Example');
+    }
+
+    public function testTheAdapterIsReadonlySoAWorkerMayShareIt(): void
+    {
+        // The constructor sets everything the adapter holds, once. A container locks on every
+        // boot (D-076), and its dev-mode compliance scan (DIAG-02) refuses a shared service
+        // with a property a request could change: the readonly class is what it accepts.
+        self::assertTrue(new ReflectionClass(WebAuthnLibAdapter::class)->isReadOnly());
     }
 
     public function testCreateRegistrationOptionsCarriesAChallengeAndJson(): void

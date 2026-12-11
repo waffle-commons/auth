@@ -12,6 +12,7 @@ use Psr\Log\LoggerInterface;
 use Waffle\Commons\Contracts\Auth\AuthenticationBridgeInterface;
 use Waffle\Commons\Contracts\Auth\Constant;
 use Waffle\Commons\Contracts\Auth\Exception\AuthenticationExceptionInterface;
+use Waffle\Commons\Utils\Http\LoggedRequestTarget;
 
 /**
  * PSR-15 entry point of the Universal Authentication Bridge (RFC-021 §3.2).
@@ -44,7 +45,8 @@ final readonly class AuthenticationMiddleware implements MiddlewareInterface
         } catch (AuthenticationExceptionInterface $e) {
             $this->logger?->warning('Authentication rejected.', [
                 'ip' => $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
-                'uri' => (string) $request->getUri(),
+                // The path and the query's names only (S-A01-01): `(string) $uri` prints the user-info, and a value may be a token.
+                'uri' => LoggedRequestTarget::of($request->getUri()->getPath(), $request->getUri()->getQuery()),
                 'reason' => $e->getMessage(),
             ]);
 

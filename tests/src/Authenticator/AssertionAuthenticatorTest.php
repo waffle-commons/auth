@@ -19,7 +19,7 @@ final class AssertionAuthenticatorTest extends AbstractTestCase
 {
     private static function sharedSecret(): string
     {
-        return str_repeat('waffle-uab*', 4);
+        return 'waffle.uab-test:0123456789-abcdefghij.KLMN';
     }
 
     private const string CLIENT_IP = '203.0.113.7';

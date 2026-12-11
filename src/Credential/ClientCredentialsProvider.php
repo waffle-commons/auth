@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Auth\Credential;
 
-use IgorPhp\IgorBundle\Attribute\WorkerSafe;
 use Psr\Http\Message\RequestInterface;
 use Psr\SimpleCache\CacheInterface;
+use Waffle\Commons\Auth\Exception\ClientCredentialsException;
 use Waffle\Commons\Auth\Exception\OauthException;
 use Waffle\Commons\Contracts\Auth\Constant;
 use Waffle\Commons\Contracts\Auth\CredentialsProviderInterface;
+use Waffle\Commons\Contracts\Auth\Exception\OauthExceptionInterface;
 use Waffle\Commons\Contracts\Auth\Oauth\OauthClientInterface;
 
 /**
@@ -26,12 +27,15 @@ final readonly class ClientCredentialsProvider implements CredentialsProviderInt
     /** Safety margin subtracted from the provider lifetime, in seconds. */
     private const int EXPIRY_MARGIN = 30;
 
-    /** @var list<string> Host allow-list, normalized to lowercase. */
-    private array $allowedHosts;
+    /** The scheme + host + port gate (https only unless an entry opts a host into http). */
+    private HostAllowList $allowedHosts;
 
     /**
-     * @param list<string> $allowedHosts Host allow-list (matched case-insensitively).
+     * @param list<string> $allowedHosts Allow-list entries, `[http(s)://]host[:port]`
+     *                                   (see {@see HostAllowList}).
      * @param string|null  $scope        Space-separated scopes, when needed.
+     *
+     * @throws \InvalidArgumentException A malformed allow-list entry (fail-closed boot).
      */
     public function __construct(
         private OauthClientInterface $oauth,
@@ -40,18 +44,23 @@ final readonly class ClientCredentialsProvider implements CredentialsProviderInt
         private ?string $scope = null,
         private string $cacheKey = 'waffle.auth.client_credentials',
     ) {
-        $this->allowedHosts = array_values(array_map(strtolower(...), $allowedHosts));
-    }
-
-    #[\Override]
-    public function supports(RequestInterface $request): bool
-    {
-        return in_array(strtolower($request->getUri()->getHost()), $this->allowedHosts, true);
+        $this->allowedHosts = new HostAllowList($allowedHosts);
     }
 
     /**
-     * @throws \Waffle\Commons\Contracts\Auth\Exception\OauthExceptionInterface
-     *         Grant failure, or a cache backend rejecting the configured key.
+     * @throws \Waffle\Commons\Auth\Exception\InsecureCredentialTransportException
+     *         A plain-HTTP request to a host allow-listed for https only.
+     */
+    #[\Override]
+    public function supports(RequestInterface $request): bool
+    {
+        return $this->allowedHosts->supports($request);
+    }
+
+    /**
+     * @throws ClientCredentialsException Grant failure, or a cache backend
+     *         rejecting the configured key: an OAuth failure that is also a
+     *         PSR-18 ClientExceptionInterface (D-013).
      * @throws \InvalidArgumentException PSR-7 rejected an internally built
      *         header — a wiring fault, never request data.
      */
@@ -62,7 +71,13 @@ final readonly class ClientCredentialsProvider implements CredentialsProviderInt
             return $request;
         }
 
-        return $request->withHeader(Constant::AUTHORIZATION_HEADER, Constant::BEARER_PREFIX . $this->accessToken());
+        try {
+            $token = $this->accessToken();
+        } catch (OauthExceptionInterface $e) {
+            throw new ClientCredentialsException($e->getMessage(), (int) $e->getCode(), $e);
+        }
+
+        return $request->withHeader(Constant::AUTHORIZATION_HEADER, Constant::BEARER_PREFIX . $token);
     }
 
     /**
@@ -70,9 +85,6 @@ final readonly class ClientCredentialsProvider implements CredentialsProviderInt
      *
      * @throws \Waffle\Commons\Contracts\Auth\Exception\OauthExceptionInterface
      */
-    #[WorkerSafe(
-        reason: 'caches the app-level client-credentials token in the injected PSR-16 store (shared and TTL-bound by design, no per-user data); no worker memory is mutated',
-    )]
     private function accessToken(): string
     {
         try {

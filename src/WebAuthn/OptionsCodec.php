@@ -11,15 +11,16 @@ use Waffle\Commons\Auth\WebAuthn\Exception\WebAuthnException;
  * Typed boundary around the library-serialized options JSON (AUTH-01).
  *
  * The WebAuthn library serializes options to a JSON object string; this codec is
- * the single place that narrows the untyped `json_decode()` result back into a
- * `array<string, mixed>` for the option DTOs' {@see RegistrationOptions::toArray()}.
+ * the single place that narrows the untyped `json_decode()` result back into an
+ * `array<string, scalar|array|null>` (a JSON object's members) for the option
+ * DTOs' {@see RegistrationOptions::toArray()}.
  * Options the framework itself produced are always well-formed; a decode failure
  * means the stored JSON was corrupted and is surfaced as a 500 (fail-closed).
  */
 final class OptionsCodec
 {
     /**
-     * @return array<string, mixed>
+     * @return array<string, scalar|array|null>
      *
      * @throws WebAuthnException When the options JSON is not a decodable object.
      */
@@ -35,7 +36,7 @@ final class OptionsCodec
             throw new WebAuthnException('WebAuthn options JSON must decode to a JSON object.');
         }
 
-        /** @var array<string, mixed> $decoded */
+        /** @var array<string, scalar|array|null> $decoded */
         return $decoded;
     }
 }

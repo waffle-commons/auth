@@ -9,6 +9,7 @@ use Psr\Http\Message\RequestInterface;
 use Waffle\Commons\Auth\Client\AuthenticatedSettlingClient;
 use Waffle\Commons\Auth\Client\Credentials;
 use Waffle\Commons\Auth\Credential\BearerCredentialsProvider;
+use Waffle\Commons\Auth\Exception\InsecureCredentialTransportException;
 use Waffle\Commons\Contracts\Auth\Constant;
 use Waffle\Commons\Contracts\HttpClient\PromiseInterface;
 use WaffleTests\Commons\Auth\AbstractTestCase;
@@ -38,6 +39,37 @@ final class AuthenticatedSettlingClientTest extends AbstractTestCase
             self::sentAt($transport, 0)->getHeaderLine(Constant::AUTHORIZATION_HEADER),
         );
         self::assertFalse(self::sentAt($transport, 1)->hasHeader(Constant::AUTHORIZATION_HEADER));
+    }
+
+    public function testARequestAProviderRefusesSettlesAsThatFailureAndIsNotSent(): void
+    {
+        // D-013: the refusal is that request's outcome; the rest of the batch settles, in the batch's order.
+        $transport = new FakeSettlingClient();
+
+        $outcomes = self::client($transport)
+            ->settleRequests([
+                'ok' => self::request('api.example.test'),
+                'insecure' => new FakeRequest(uri: new FakeUri(host: 'api.example.test', scheme: 'http')),
+                'other' => self::request('evil.example.test'),
+            ]);
+
+        self::assertSame(['ok', 'insecure', 'other'], array_keys($outcomes));
+        self::assertInstanceOf(InsecureCredentialTransportException::class, $outcomes['insecure'] ?? null);
+        self::assertSame([['ok', 'other']], $transport->batches);
+    }
+
+    public function testABatchWhoseEveryRequestIsRefusedNeverReachesTheTransport(): void
+    {
+        $transport = new FakeSettlingClient();
+
+        $outcomes = self::client($transport)
+            ->settleRequests([
+                3 => new FakeRequest(uri: new FakeUri(host: 'api.example.test', scheme: 'http')),
+            ]);
+
+        self::assertSame([3], array_keys($outcomes));
+        self::assertInstanceOf(InsecureCredentialTransportException::class, $outcomes[3] ?? null);
+        self::assertSame([], $transport->batches);
     }
 
     public function testTheFailFastBatchGoesThroughTheInnerBatch(): void

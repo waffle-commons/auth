@@ -47,9 +47,9 @@ final class JwtMinter
     }
 
     /** Fresh 2048-bit RSA keypair: [privateKey, publicPem, modulusB64u, exponentB64u]. */
-    public static function rsaKeyPair(): RsaKeyPair
+    public static function rsaKeyPair(int $bits = 2_048): RsaKeyPair
     {
-        $key = openssl_pkey_new(['private_key_bits' => 2_048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        $key = openssl_pkey_new(['private_key_bits' => $bits, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
         assert($key !== false);
 
         $details = openssl_pkey_get_details($key);

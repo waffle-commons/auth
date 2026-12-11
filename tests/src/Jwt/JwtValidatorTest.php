@@ -11,6 +11,7 @@ use Waffle\Commons\Auth\Jwt\JwtParser;
 use Waffle\Commons\Auth\Jwt\JwtParts;
 use Waffle\Commons\Auth\Jwt\JwtValidator;
 use Waffle\Commons\Auth\Jwt\Key\StaticKeyResolver;
+use Waffle\Commons\Contracts\Auth\Token\KeyResolverInterface;
 use WaffleTests\Commons\Auth\AbstractTestCase;
 use WaffleTests\Commons\Auth\Helper\JwtMinter;
 
@@ -23,7 +24,7 @@ final class JwtValidatorTest extends AbstractTestCase
 {
     private static function sharedSecret(): string
     {
-        return str_repeat('waffle-jwt*', 4);
+        return 'waffle.jwt.test-secret.0123456789.abcdefghij';
     }
 
     private const string ISSUER = 'https://idp.example.test';
@@ -76,10 +77,21 @@ final class JwtValidatorTest extends AbstractTestCase
         $pair = JwtMinter::rsaKeyPair();
         $forged = JwtMinter::hs256($pair->publicPem, $this->claims());
 
-        $validator = new JwtValidator(config: $this->config(['HS256', 'RS256']), keys: new StaticKeyResolver([
-            'HS256' => $pair->publicPem,
-            'RS256' => $pair->publicPem,
-        ]));
+        // StaticKeyResolver refuses a PEM as an HS256 key at boot (its repeated
+        // armour lines); a resolver of another kind may still hand one over, so
+        // the validator's own key-type check is exercised through a bare one.
+        $keys = new class($pair->publicPem) implements KeyResolverInterface {
+            public function __construct(
+                private readonly string $pem,
+            ) {}
+
+            #[\Override]
+            public function resolve(string $algorithm, ?string $keyId = null): string
+            {
+                return $this->pem;
+            }
+        };
+        $validator = new JwtValidator(config: $this->config(['HS256', 'RS256']), keys: $keys);
 
         $this->expectException(InvalidTokenException::class);
         $this->expectExceptionMessage('shared secret');

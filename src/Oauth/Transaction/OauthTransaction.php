@@ -11,9 +11,18 @@ use Waffle\Commons\Auth\Oauth\Pkce;
  * One in-flight OAuth login transaction (RFC-021 §4.5): the `state`,
  * `nonce`, and PKCE verifier minted at redirect time, carried statelessly
  * in a signed cookie until the provider calls back.
+ *
+ * `returnTo` is where the application redirects after login, so it is only
+ * ever a local path: a value starting with one `/` and holding no backslash or
+ * control character. Anything else (`https://evil.example`, `//evil.example`,
+ * `/\evil.example`, a relative path) fails closed to `/`, so the transaction
+ * can never carry an open redirect.
  */
 final readonly class OauthTransaction
 {
+    /** Where the application redirects after login: always a local path. */
+    public string $returnTo;
+
     /**
      * @throws InvalidArgumentException Empty state, nonce, or verifier.
      */
@@ -22,11 +31,25 @@ final readonly class OauthTransaction
         public string $nonce,
         #[\SensitiveParameter]
         public string $codeVerifier,
-        public string $returnTo = '/',
+        string $returnTo = '/',
     ) {
         if ($this->state === '' || $this->nonce === '' || $this->codeVerifier === '') {
             throw new InvalidArgumentException('OAuth transaction requires non-empty state, nonce, and verifier.');
         }
+
+        $this->returnTo = self::localPath($returnTo);
+    }
+
+    /** The value when it is a safe local path, otherwise `/`. */
+    public static function localPath(string $returnTo): string
+    {
+        $isLocal =
+            str_starts_with($returnTo, '/')
+            && !str_starts_with($returnTo, '//')
+            && !str_contains($returnTo, '\\')
+            && preg_match('/[\x00-\x1F\x7F]/', $returnTo) === 0;
+
+        return $isLocal ? $returnTo : '/';
     }
 
     /**
