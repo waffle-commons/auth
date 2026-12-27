@@ -36,7 +36,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A07-05 (LOW, auth).
 - S-A03-04 (LOW, auth).
 - SPK-03, W3C example 16.4 (LOW, auth).
-- Dependencies: `web-auth/webauthn-lib` `^5.3.13` and `symfony/serializer` `^8.1.12`, the first releases without the published advisories (six on webauthn-lib, CVE-2026-133752 and CVE-2026-133761 on serializer), so a project can no longer resolve an affected version.
+- Second audit, S-A04-02 (LOW, utils): the fix is in `waffle-commons/utils`; the JWT suite covers it.
+- `symfony/serializer` `~8.1.15 || ^8.2.2`, the first releases without the published advisories (CVE-2026-133752, CVE-2026-133761, and the seven of 2026-12-16: CVE-2026-149609, -149611, -149613, -149614, -149615, -149636 and -151725), so a project can no longer resolve an affected version. 8.2.0 and 8.2.1 are affected too, which the constraint excludes. The lock also takes `spomky-labs/pki-framework` 1.7.0 (GHSA-p4fv-3wh4-fgcj: the cost of a certificate chain's name constraints).
 
 ### Changed
 - **The 0.1.0-beta8 auth contracts (FRZ-01).**

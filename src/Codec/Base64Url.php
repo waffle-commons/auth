@@ -22,8 +22,9 @@ final readonly class Base64Url
     }
 
     /**
-     * Decodes unpadded base64url; returns null on any malformed input
-     * (strict mode — no silent character skipping).
+     * Decodes unpadded base64url; returns null on anything encode() would
+     * not have written (padding, whitespace, the plain base64 alphabet and
+     * non-zero unused bits included): one value has one spelling.
      */
     public static function decode(string $value): ?string
     {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace WaffleTests\Commons\Auth\Jwt;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\Exception\InvalidTokenException;
 use Waffle\Commons\Auth\Jwt\JwtParser;
@@ -75,5 +76,29 @@ final class JwtParserTest extends AbstractTestCase
         $this->expectExceptionMessage('signature');
 
         new JwtParser()->parse(Base64Url::encode('{"alg":"HS256"}') . '.' . Base64Url::encode('{}') . '.!!!');
+    }
+
+    /**
+     * S-A04-02: the signature `raw-signature` is spelled `cmF3LXNpZ25hdHVyZQ`, and only so.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function otherSpellingsOfOneSignature(): iterable
+    {
+        yield 'padded' => ['cmF3LXNpZ25hdHVyZQ=='];
+        yield 'its unused bits set' => ['cmF3LXNpZ25hdHVyZR'];
+        yield 'a trailing line break' => ["cmF3LXNpZ25hdHVyZQ\n"];
+    }
+
+    #[DataProvider('otherSpellingsOfOneSignature')]
+    public function testRejectsAnotherSpellingOfTheSameSignature(string $signature): void
+    {
+        $signed = Base64Url::encode('{"alg":"HS256"}') . '.' . Base64Url::encode('{}') . '.';
+        self::assertSame('raw-signature', new JwtParser()->parse($signed . 'cmF3LXNpZ25hdHVyZQ')->signature);
+
+        $this->expectException(InvalidTokenException::class);
+        $this->expectExceptionMessage('signature');
+
+        new JwtParser()->parse($signed . $signature);
     }
 }
