@@ -12,6 +12,7 @@ use Psr\Log\LoggerInterface;
 use Waffle\Commons\Contracts\Auth\AuthenticationBridgeInterface;
 use Waffle\Commons\Contracts\Auth\Constant;
 use Waffle\Commons\Contracts\Auth\Exception\AuthenticationExceptionInterface;
+use Waffle\Commons\Contracts\Http\ClientIpResolverInterface;
 use Waffle\Commons\Utils\Http\LoggedRequestTarget;
 
 /**
@@ -28,9 +29,14 @@ use Waffle\Commons\Utils\Http\LoggedRequestTarget;
  */
 final readonly class AuthenticationMiddleware implements MiddlewareInterface
 {
+    /**
+     * @param ClientIpResolverInterface|null $clientIp Names the client in the log behind trusted proxies, as the
+     *        rate limiter does; without it, `ip` is the TCP peer.
+     */
     public function __construct(
         private AuthenticationBridgeInterface $bridge,
         private ?LoggerInterface $logger = null,
+        private ?ClientIpResolverInterface $clientIp = null,
     ) {}
 
     /**
@@ -44,7 +50,9 @@ final readonly class AuthenticationMiddleware implements MiddlewareInterface
             $identity = $this->bridge->authenticate($request);
         } catch (AuthenticationExceptionInterface $e) {
             $this->logger?->warning('Authentication rejected.', [
-                'ip' => $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
+                // The client, behind the trusted proxies when a resolver is given, and the TCP peer it came through.
+                'ip' => $this->clientIp?->resolve($request) ?? $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
+                'peer' => $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
                 // The path and the query's names only (S-A01-01): `(string) $uri` prints the user-info, and a value may be a token.
                 'uri' => LoggedRequestTarget::of($request->getUri()->getPath(), $request->getUri()->getQuery()),
                 'reason' => $e->getMessage(),

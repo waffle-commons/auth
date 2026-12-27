@@ -14,9 +14,11 @@ use Waffle\Commons\Auth\Identity\UserIdentity;
 use Waffle\Commons\Auth\Middleware\AuthenticationMiddleware;
 use Waffle\Commons\Auth\SecurityContext;
 use Waffle\Commons\Contracts\Auth\Constant;
+use Waffle\Commons\Contracts\Http\ClientIpResolverInterface;
 use WaffleTests\Commons\Auth\AbstractTestCase;
 use WaffleTests\Commons\Auth\Helper\FakeServerRequest;
 use WaffleTests\Commons\Auth\Helper\PassHandler;
+use WaffleTests\Commons\Auth\Helper\RecordingLogger;
 
 use function is_string;
 
@@ -77,6 +79,31 @@ final class AuthenticationMiddlewareTest extends AbstractTestCase
         } catch (AuthenticationException) {
             self::assertSame(['Authentication rejected.'], $logger->messages);
             self::assertSame('203.0.113.7', $logger->contexts[0]['ip'] ?? null);
+        }
+    }
+
+    /** Behind a trusted proxy, the record names the client and the proxy it came through; without a resolver, the peer twice. */
+    public function testARejectionNamesTheClientAndThePeer(): void
+    {
+        $proxied = $this->createStub(ClientIpResolverInterface::class);
+        $proxied->method('resolve')->willReturn('198.51.100.7');
+        $request = new FakeServerRequest(headers: [Constant::API_KEY_HEADER => 'wrong-key'], serverParams: [
+            'REMOTE_ADDR' => '10.0.0.2',
+        ]);
+
+        foreach ([
+            ['198.51.100.7', $proxied],
+            ['10.0.0.2',     null],
+        ] as [$client, $resolver]) {
+            $logger = new RecordingLogger();
+
+            try {
+                new AuthenticationMiddleware($this->bridge(), $logger, $resolver)->process($request, new PassHandler());
+                self::fail('An AuthenticationException was expected.');
+            } catch (AuthenticationException) {
+                $context = $logger->entries[0]['context'] ?? [];
+                self::assertSame([$client, '10.0.0.2'], [$context['ip'] ?? null, $context['peer'] ?? null]);
+            }
         }
     }
 

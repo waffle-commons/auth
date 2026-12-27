@@ -12,6 +12,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - `Exception\ClientCredentialsException`: an OAuth failure that is also a PSR-18 `ClientExceptionInterface` (D-013).
 - `BasicAuthenticator` takes an optional PSR-3 `logger`, its last parameter: at construction, it is told which users have a weak password hash (MD5-crypt, a bcrypt cost below 10, SHA-crypt rounds below 5,000). Such a hash still logs its user in.
 - `JwksKeyResolver::RETRY_INTERVAL` (10 seconds).
+- `AuthenticationMiddleware` takes an optional `ClientIpResolverInterface`, its last parameter: a rejection is logged with the client behind the trusted proxies (`ip`) and the TCP peer (`peer`).
 - Tests: the literal W3C test vectors of Web Authentication Level 3 (§16, the Recommendation of 25 August 2026) run through `WebAuthnLibAdapter` (SPK-03). Examples 16.2 (ES256, no attestation) and 16.6 (a 1023-byte credential id) register, then authenticate with the credential their registration produced; 16.4 and 16.5 (ceremonies in a cross-origin iframe) are refused, at registration and at authentication. Eight refusals each change one thing against 16.2: the challenge and the user-verification requirement in both ceremonies, the RP ID and the origin at registration, the signature and the signed authenticator data at authentication. The examples with an attestation statement are outside the adapter's scope, since it verifies the `none` format only. The self-signed fixture no longer stands in for the vectors (the beta5 note below).
 
 ### Deprecated
@@ -47,6 +48,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - Second audit, S-WA-01 (LOW, auth).
 - Second audit, S-WA-02 (LOW, auth).
 - `symfony/serializer` `~8.1.15 || ^8.2.2`, the first releases without the published advisories (CVE-2026-133752, CVE-2026-133761, and the seven of 2026-12-16: CVE-2026-149609, -149611, -149613, -149614, -149615, -149636 and -151725), so a project can no longer resolve an affected version. 8.2.0 and 8.2.1 are affected too, which the constraint excludes. The lock also takes `spomky-labs/pki-framework` 1.7.0 (GHSA-p4fv-3wh4-fgcj: the cost of a certificate chain's name constraints).
+- Second audit, S-A09-02 (LOW, auth).
 
 ### Changed
 - **The 0.1.0-beta8 auth contracts (FRZ-01).**
