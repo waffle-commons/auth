@@ -9,6 +9,7 @@ use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Auth\Exception\OauthException;
 use Waffle\Commons\Auth\Oauth\Transaction\OauthTransaction;
 use Waffle\Commons\Auth\Oauth\Transaction\OauthTransactionCodec;
+use Waffle\Commons\Utils\Codec\Base64Url;
 use WaffleTests\Commons\Auth\AbstractTestCase;
 
 #[CoversClass(OauthTransactionCodec::class)]
@@ -81,7 +82,7 @@ final class OauthTransactionCodecTest extends AbstractTestCase
 
     public function testNonJsonPayloadIsRejected(): void
     {
-        $encoded = \Waffle\Commons\Auth\Codec\Base64Url::encode('not json');
+        $encoded = Base64Url::encode('not json');
         $cookie = $encoded . '.' . hash_hmac('sha256', $encoded, self::sharedSecret());
 
         $this->expectException(OauthException::class);
@@ -90,7 +91,7 @@ final class OauthTransactionCodecTest extends AbstractTestCase
 
     public function testScalarJsonPayloadIsRejected(): void
     {
-        $encoded = \Waffle\Commons\Auth\Codec\Base64Url::encode('"scalar"');
+        $encoded = Base64Url::encode('"scalar"');
         $cookie = $encoded . '.' . hash_hmac('sha256', $encoded, self::sharedSecret());
 
         $this->expectException(OauthException::class);
@@ -99,7 +100,7 @@ final class OauthTransactionCodecTest extends AbstractTestCase
 
     public function testMistypedClaimsAreRejected(): void
     {
-        $encoded = \Waffle\Commons\Auth\Codec\Base64Url::encode(json_encode([
+        $encoded = Base64Url::encode(json_encode([
             'st' => 42,
             'no' => 'n',
             'cv' => 'v',
@@ -115,7 +116,7 @@ final class OauthTransactionCodecTest extends AbstractTestCase
 
     public function testEmptyStringClaimsAreRejectedBySchema(): void
     {
-        $encoded = \Waffle\Commons\Auth\Codec\Base64Url::encode(json_encode([
+        $encoded = Base64Url::encode(json_encode([
             'st' => '',
             'no' => 'n',
             'cv' => 'v',

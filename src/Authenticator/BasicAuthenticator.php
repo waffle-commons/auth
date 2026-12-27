@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Waffle\Commons\Auth\Authenticator;
 
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Log\LoggerInterface;
 use Waffle\Commons\Auth\Exception\AuthenticationChallengeException;
 use Waffle\Commons\Auth\Exception\InvalidCredentialConfigurationException;
 use Waffle\Commons\Auth\Identity\UserIdentity;
@@ -46,6 +47,11 @@ use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
  * memory 8 KiB per thread to 256 MiB, time 1-8 and threads 1-16) aborts
  * construction with an {@see InvalidCredentialConfigurationException}.
  *
+ * A supported hash that is cheap to attack once the map leaks (MD5-crypt, a
+ * bcrypt cost below 10, a SHA-crypt `rounds=` below 5,000) still logs its user
+ * in, and the logger is told at construction: replace it with a
+ * `password_hash()` one (`password_needs_rehash()` finds them in a store).
+ *
  * The scheme name matches case-insensitively, followed by one or more spaces
  * (RFC 9110 §11.1, D-012). A rejection is an
  * {@see AuthenticationChallengeException} carrying the scheme's challenge,
@@ -75,9 +81,6 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
     /** Traditional (13 characters) and extended (`_` + 19) DES crypt(3) values. */
     private const string DES_HASH_PATTERN = '/^(?:[.\/0-9A-Za-z]{13}|_[.\/0-9A-Za-z]{19})$/';
 
-    /** A bcrypt value with its two-digit cost captured. */
-    private const string BCRYPT_COST_PATTERN = '/^\$2[abxy]\$(\d{2})\$/';
-
     /**
      * The bcrypt costs accepted: 4 (the library floor) to 14. The cap sits well
      * below the 31 `password_hash()` accepts because the dummy hash is computed
@@ -88,9 +91,6 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
 
     private const int BCRYPT_MAX_COST = 14;
 
-    /** A SHA-256-crypt or SHA-512-crypt value with an explicit `rounds=` segment captured. */
-    private const string SHA_CRYPT_ROUNDS_PATTERN = '/^\$([56])\$rounds=([^$]*)\$/';
-
     /** A run of decimal digits, nothing else. */
     private const string DECIMAL_PATTERN = '/^\d+$/';
 
@@ -100,6 +100,10 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      * library maximum (999,999,999) takes about 25 minutes.
      */
     private const int SHA_CRYPT_MAX_ROUNDS = 1_000_000;
+
+    private const string WEAK_HASH_WARNING =
+        'The Basic credential of "{username}" is a weak password hash ({weakness}), quick to attack if the '
+            . 'credentials leak: replace it with a password_hash() one.';
 
     /** The canonical Argon2 parameter segment, each cost a run of decimal digits. */
     private const string ARGON2_PARAMETERS_PATTERN = '/^\$argon2id?\$v=\d+\$m=(\d+),t=(\d+),p=(\d+)\$/';
@@ -144,6 +148,9 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      * @param string                $realm     The protection space the
      *                                         challenge of a rejection names:
      *                                         printable ASCII without `"` or `\`.
+     * @param LoggerInterface|null  $logger    Told here, at construction (per
+     *                                         worker boot, never per request),
+     *                                         which users have a weak hash.
      *
      * @throws InvalidCredentialConfigurationException A configured hash whose
      *         parameters its algorithm does not accept.
@@ -155,8 +162,9 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
         private array $users,
         private array $roles = [],
         string $realm = AuthorizationScheme::DEFAULT_REALM,
+        ?LoggerInterface $logger = null,
     ) {
-        $this->dummyHash = self::dummyHashFor($this->users);
+        $this->dummyHash = self::dummyHashFor($this->users, $logger);
         $this->challenge = AuthorizationScheme::basicChallenge($realm);
     }
 
@@ -258,16 +266,24 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
     }
 
     /**
+     * Checks every configured value (an unusable one is refused, a weak hash is reported), and builds the dummy hash
+     * from the first supported one.
+     *
      * @param array<string, string> $users
      *
      * @throws InvalidCredentialConfigurationException
      */
-    private static function dummyHashFor(#[\SensitiveParameter] array $users): string
+    private static function dummyHashFor(#[\SensitiveParameter] array $users, ?LoggerInterface $logger): string
     {
         $dummy = null;
         foreach ($users as $username => $known) {
             self::assertPrintable($username, $known);
             self::assertUsableParameters($username, $known);
+
+            $weakness = CryptHash::weakness($known);
+            if ($weakness !== null) {
+                $logger?->warning(self::WEAK_HASH_WARNING, ['username' => $username, 'weakness' => $weakness]);
+            }
 
             if ($dummy !== null || !self::isHash($known) || !self::isSupportedHash($known)) {
                 continue;
@@ -290,7 +306,7 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
             return password_hash(self::DUMMY_INPUT, $info['algo'], $info['options']);
         }
 
-        $cost = self::bcryptCost($known);
+        $cost = CryptHash::bcryptCost($known);
         if ($cost !== null) {
             return password_hash(self::DUMMY_INPUT, PASSWORD_BCRYPT, ['cost' => $cost]);
         }
@@ -332,7 +348,7 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      */
     private static function assertUsableParameters(int|string $username, #[\SensitiveParameter] string $known): void
     {
-        $cost = self::bcryptCost($known);
+        $cost = CryptHash::bcryptCost($known);
         if ($cost !== null && ($cost < self::BCRYPT_MIN_COST || $cost > self::BCRYPT_MAX_COST)) {
             throw new InvalidCredentialConfigurationException(sprintf(
                 'The Basic credential of "%s" is a bcrypt hash with cost %d, outside %d-%d.',
@@ -390,12 +406,11 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
      */
     private static function assertUsableShaCryptRounds(int|string $username, #[\SensitiveParameter] string $known): void
     {
-        $match = [];
-        if (preg_match(self::SHA_CRYPT_ROUNDS_PATTERN, $known, $match) !== 1) {
+        $digits = CryptHash::shaCryptRounds($known);
+        if ($digits === null) {
             return;
         }
 
-        $digits = $match[2] ?? '';
         $rounds = preg_match(self::DECIMAL_PATTERN, $digits) === 1
             ? self::boundedCost($digits, self::SHA_CRYPT_MAX_ROUNDS)
             : null;
@@ -406,7 +421,7 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
         throw new InvalidCredentialConfigurationException(sprintf(
             'The Basic credential of "%s" is a %s hash with a rounds count outside the accepted range (1-%d).',
             $username,
-            ($match[1] ?? '') === '5' ? 'sha256-crypt' : 'sha512-crypt',
+            str_starts_with($known, '$5$') ? 'sha256-crypt' : 'sha512-crypt',
             self::SHA_CRYPT_MAX_ROUNDS,
         ));
     }
@@ -429,16 +444,5 @@ final readonly class BasicAuthenticator implements AuthenticatorInterface
         $value = (int) $significant;
 
         return $value <= $max ? $value : null;
-    }
-
-    /** The cost of a bcrypt value, or null when `$known` is not one. */
-    private static function bcryptCost(#[\SensitiveParameter] string $known): ?int
-    {
-        $match = [];
-        if (preg_match(self::BCRYPT_COST_PATTERN, $known, $match) !== 1) {
-            return null;
-        }
-
-        return (int) ($match[1] ?? '0');
     }
 }

@@ -10,10 +10,14 @@ Released in lockstep with the Waffle Commons umbrella tag.
 ### Added
 - `JwtAuthenticator` and `BasicAuthenticator` take an optional `realm` (default `api`). A rejection carries the scheme's `WWW-Authenticate` challenge through the contracts' `AuthenticationChallengeExceptionInterface`: `Bearer realm="…", error="invalid_token"` on `InvalidTokenException` (RFC 6750 §3), `Basic realm="…", charset="UTF-8"` on the new `AuthenticationChallengeException` (RFC 7617 §2). A realm a quoted header value cannot carry is refused at construction (FRZ-03).
 - `Exception\ClientCredentialsException`: an OAuth failure that is also a PSR-18 `ClientExceptionInterface` (D-013).
+- `BasicAuthenticator` takes an optional PSR-3 `logger`, its last parameter: at construction, it is told which users have a weak password hash (MD5-crypt, a bcrypt cost below 10, SHA-crypt rounds below 5,000). Such a hash still logs its user in.
+- `JwksKeyResolver::RETRY_INTERVAL` (10 seconds).
 - Tests: the literal W3C test vectors of Web Authentication Level 3 (§16, the Recommendation of 25 August 2026) run through `WebAuthnLibAdapter` (SPK-03). Examples 16.2 (ES256, no attestation) and 16.6 (a 1023-byte credential id) register, then authenticate with the credential their registration produced; 16.4 and 16.5 (ceremonies in a cross-origin iframe) are refused, at registration and at authentication. Eight refusals each change one thing against 16.2: the challenge and the user-verification requirement in both ceremonies, the RP ID and the origin at registration, the signature and the signed authenticator data at authentication. The examples with an attestation statement are outside the adapter's scope, since it verifies the `none` format only. The self-signed fixture no longer stands in for the vectors (the beta5 note below).
 
 ### Deprecated
 - `WebAuthn\WebAuthnChallengeStoreInterface`: the store is a contract, `Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnChallengeStoreInterface`, which this one extends until it is removed in 1.0.0-RC1 (D-039).
+- `WebAuthn\WebAuthnCeremony::finishRegistration()`: use `completeRegistration()`, which replays the options the server kept. Removed in 1.0.0-RC1.
+- `Codec\Base64Url::encode()` and `decode()`, with their class: use utils' `Codec\Base64Url`, which they delegate to. Removed in 1.0.0-RC1.
 
 ### Security
 - `web-auth/webauthn-lib` 5.3.18 (GHSA-3m9m-888v-4275: an `x5c` sent as a CBOR map bypassed attestation chain validation); the floor is now `^5.3.18`. The lock also takes `spomky-labs/cbor-php` 3.5.0 and `spomky-labs/pki-framework` 1.6.4, which fix the advisories published on 2026-12-05 (memory exhaustion in CBOR decoding, and the name, path and policy checks of certificate chains).
@@ -37,6 +41,11 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A03-04 (LOW, auth).
 - SPK-03, W3C example 16.4 (LOW, auth).
 - Second audit, S-A04-02 (LOW, utils): the fix is in `waffle-commons/utils`; the JWT suite covers it.
+- Second audit, S-A10-03 (MEDIUM, auth).
+- Second audit, S-A04-01 (LOW, auth).
+- Second audit, S-A04-03 (LOW, auth).
+- Second audit, S-WA-01 (LOW, auth).
+- Second audit, S-WA-02 (LOW, auth).
 - `symfony/serializer` `~8.1.15 || ^8.2.2`, the first releases without the published advisories (CVE-2026-133752, CVE-2026-133761, and the seven of 2026-12-16: CVE-2026-149609, -149611, -149613, -149614, -149615, -149636 and -151725), so a project can no longer resolve an affected version. 8.2.0 and 8.2.1 are affected too, which the constraint excludes. The lock also takes `spomky-labs/pki-framework` 1.7.0 (GHSA-p4fv-3wh4-fgcj: the cost of a certificate chain's name constraints).
 
 ### Changed
@@ -54,6 +63,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - Three method-level `#[WorkerSafe]` marks on writes through the injected PSR-16 store are gone: with `Psr\` among igor's safe namespaces, igor no longer flags them.
 - The decoded JSON shapes (JWT header and claims, OIDC discovery, token responses, WebAuthn options) are documented as `array<string, scalar|array|null>` instead of `mixed` values (M-security-02); `UserIdentity::$claims` keeps the contracts' `UserIdentityInterface` type.
 - `BasicAuthenticator` accepts bcrypt costs 4 to 14, SHA-crypt (`$5$`, `$6$`) rounds 1 to 1,000,000, and Argon2 hashes with memory 8 KiB per lane to 256 MiB, time 1 to 8 and threads 1 to 16 (the PHP defaults included); a configured hash outside these bounds aborts construction with `InvalidCredentialConfigurationException`, whose message names them.
+- An RS256 key is an RSA key of 2048 bits or more (RFC 7518 §3.3), wherever it comes from: `StaticKeyResolver` throws `MissingAuthSecretException` at construction for any other `RS256` key, and `JwtValidator` refuses a token whose resolver returns one. The keys of a JWKS already had to be.
+- `JwksKeyResolver` remembers a failed fetch: while the provider is down and no key document is cached, one request every 10 seconds asks it again, and the others are refused at once.
 - `StaticKeyResolver`: an HS-family key must carry 32 bytes of key material; a hex or base64 (or base64url) key is decoded before counting, and the material must hold at least 10 distinct bytes, no repeated 8-byte sequence and no `changeme` placeholder. Construction otherwise throws `MissingAuthSecretException`, whose message states the rule.
 - Secrets must carry 32 bytes of key material; hex and base64 are decoded first. `StaticKeyResolver`, `AuthBridgeSigner`, `AuthBridgeVerifier`, `OauthTransactionCodec`, the WebAuthn decoy secret and every configured `ApiKeyAuthenticator` key share the rule of utils' `Security\KeyMaterial` (at least 10 distinct bytes, no repeated 8-byte sequence, no `changeme` in the key or in its decoded bytes) and otherwise throw `MissingAuthSecretException`, whose message states the rule. An even-length all-digit API key reads as hex, so it needs 64 digits.
 - `OauthClient::exchangeCode()` marks the authorization code and the PKCE verifier `#[\SensitiveParameter]`, and `createAuthorizationUrl()` its state, nonce and code challenge (M-security-04).

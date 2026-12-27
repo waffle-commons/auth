@@ -14,7 +14,7 @@ use Cose\Algorithm\Signature\ECDSA\ES256;
 use Cose\Key\Ec2Key;
 use Cose\Key\Key;
 use RuntimeException;
-use Waffle\Commons\Auth\Codec\Base64Url;
+use Waffle\Commons\Utils\Codec\Base64Url;
 
 use function base64_decode;
 use function strlen;
@@ -87,7 +87,10 @@ final class WebAuthnFixtureFactory
     /** @var non-empty-string Raw credential id bytes. */
     private string $credentialId;
 
-    public function __construct()
+    /**
+     * @param string $credentialId The raw id the fixture answers with; random when empty.
+     */
+    public function __construct(string $credentialId = '')
     {
         $this->privateScalar = self::decodeComponent(self::PRIVATE_SCALAR_B64);
         $this->publicX = self::decodeComponent(self::PUBLIC_X_B64);
@@ -96,7 +99,7 @@ final class WebAuthnFixtureFactory
         // matched by equality (never a field element), so it carries no
         // leading-zero/length determinism risk, and distinct ids let a single test
         // enrol more than one credential without collision.
-        $this->credentialId = random_bytes(32);
+        $this->credentialId = $credentialId === '' ? random_bytes(32) : $credentialId;
     }
 
     /** The credential id as the (base64url) value the repository would store. */

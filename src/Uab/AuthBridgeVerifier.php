@@ -6,7 +6,6 @@ namespace Waffle\Commons\Auth\Uab;
 
 use InvalidArgumentException;
 use JsonException;
-use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\Exception\ClientIpHijackingException;
 use Waffle\Commons\Auth\Exception\ExpiredAssertionException;
 use Waffle\Commons\Auth\Exception\InvalidAssertionException;
@@ -15,6 +14,7 @@ use Waffle\Commons\Auth\Exception\SignatureVerificationException;
 use Waffle\Commons\Contracts\Auth\Assertion\AssertionVerifierInterface;
 use Waffle\Commons\Contracts\Auth\Assertion\UserAssertionInterface;
 use Waffle\Commons\Contracts\Auth\Constant;
+use Waffle\Commons\Utils\Codec\Base64Url;
 use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**

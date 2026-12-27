@@ -10,6 +10,7 @@ use Waffle\Commons\Auth\Jwt\JwtConfig;
 use Waffle\Commons\Auth\Jwt\JwtParser;
 use Waffle\Commons\Auth\Jwt\JwtParts;
 use Waffle\Commons\Auth\Jwt\JwtValidator;
+use Waffle\Commons\Auth\Jwt\Key\RsaPublicKey;
 use Waffle\Commons\Auth\Jwt\Key\StaticKeyResolver;
 use Waffle\Commons\Contracts\Auth\Token\KeyResolverInterface;
 use WaffleTests\Commons\Auth\AbstractTestCase;
@@ -20,6 +21,7 @@ use WaffleTests\Commons\Auth\Helper\JwtMinter;
 #[CoversClass(JwtParser::class)]
 #[CoversClass(JwtParts::class)]
 #[CoversClass(StaticKeyResolver::class)]
+#[CoversClass(RsaPublicKey::class)]
 final class JwtValidatorTest extends AbstractTestCase
 {
     private static function sharedSecret(): string
@@ -273,10 +275,7 @@ final class JwtValidatorTest extends AbstractTestCase
     {
         $pair = JwtMinter::rsaKeyPair();
         $token = JwtMinter::rs256($pair->privateKey, $this->claims());
-
-        $validator = new JwtValidator(config: $this->config(['RS256']), keys: new StaticKeyResolver([
-            'RS256' => 'not-a-pem-key-at-all',
-        ]));
+        $validator = $this->rs256Validator('not-a-pem-key-at-all');
 
         $this->expectException(InvalidTokenException::class);
         $this->expectExceptionMessage('PEM');
@@ -291,14 +290,33 @@ final class JwtValidatorTest extends AbstractTestCase
         self::assertSame('user-42', $this->validator(['HS256'])->validate($token)->subject);
     }
 
+    /** The key resolver is the application's: a signature its 1024-bit key verifies is not enough. */
+    public function testAnRsaKeyBelow2048BitsIsRejectedWhateverTheResolver(): void
+    {
+        $weak = JwtMinter::rsaKeyPair(1_024);
+        $token = JwtMinter::rs256($weak->privateKey, $this->claims());
+
+        $this->expectException(InvalidTokenException::class);
+        $this->expectExceptionMessage('RSA key of at least 2048 bits');
+
+        $this->rs256Validator($weak->publicPem)->validate($token);
+    }
+
+    public function testAKeyThatIsNotRsaIsRejectedWhateverTheResolver(): void
+    {
+        $token = JwtMinter::rs256(JwtMinter::rsaKeyPair()->privateKey, $this->claims());
+
+        $this->expectException(InvalidTokenException::class);
+        $this->expectExceptionMessage('RSA key of at least 2048 bits');
+
+        $this->rs256Validator(JwtMinter::ecPublicPem())->validate($token);
+    }
+
     public function testUnparseablePemIsRejected(): void
     {
         $pair = JwtMinter::rsaKeyPair();
         $token = JwtMinter::rs256($pair->privateKey, $this->claims());
-
-        $validator = new JwtValidator(config: $this->config(['RS256']), keys: new StaticKeyResolver([
-            'RS256' => "-----BEGIN PUBLIC KEY-----\ngarbage\n-----END PUBLIC KEY-----",
-        ]));
+        $validator = $this->rs256Validator("-----BEGIN PUBLIC KEY-----\ngarbage\n-----END PUBLIC KEY-----");
 
         $this->expectException(InvalidTokenException::class);
         $this->expectExceptionMessage('loaded');
@@ -345,6 +363,15 @@ final class JwtValidatorTest extends AbstractTestCase
         return new JwtValidator(config: $this->config($algorithms, $leeway), keys: new StaticKeyResolver([
             'HS256' => self::sharedSecret(),
         ]));
+    }
+
+    /** An RS256 validator whose resolver, an application's own, hands out this key unchecked. */
+    private function rs256Validator(string $key): JwtValidator
+    {
+        $keys = $this->createStub(KeyResolverInterface::class);
+        $keys->method('resolve')->willReturn($key);
+
+        return new JwtValidator(config: $this->config(['RS256']), keys: $keys);
     }
 
     /**

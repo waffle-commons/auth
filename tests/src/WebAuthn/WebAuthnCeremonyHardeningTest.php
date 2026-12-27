@@ -11,10 +11,12 @@ use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnAssertionException;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnRegistrationException;
 use Waffle\Commons\Auth\WebAuthn\Exception\WebAuthnException;
+use Waffle\Commons\Auth\WebAuthn\RegisteredCredential;
 use Waffle\Commons\Auth\WebAuthn\WebAuthnAuthenticator;
 use Waffle\Commons\Auth\WebAuthn\WebAuthnCeremony;
 use Waffle\Commons\Auth\WebAuthn\WebAuthnLibAdapter;
 use Waffle\Commons\Auth\WebAuthn\WebAuthnUser;
+use Waffle\Commons\Utils\Codec\Base64Url;
 use WaffleTests\Commons\Auth\Helper\FakeServerRequest;
 use WaffleTests\Commons\Auth\Helper\FakeStream;
 use WaffleTests\Commons\Auth\WebAuthn\Helper\CompareAndSetCredentialRepository;
@@ -48,13 +50,12 @@ final class WebAuthnCeremonyHardeningTest extends TestCase
 
         // The stub verifier returns a credential with the victim's id, as a
         // client choosing its own id under `none` attestation would.
-        $ceremony = new WebAuthnCeremony(new StubVerifier(), $credentials);
+        $registrations = new InMemoryRegistrationStore();
+        $ceremony = new WebAuthnCeremony(new StubVerifier(), $credentials, $registrations);
+        $registrations->put('enrol-1', $ceremony->startRegistration(new WebAuthnUser('attacker', 'eve', 'Eve')));
 
         try {
-            $ceremony->finishRegistration(
-                $ceremony->startRegistration(new WebAuthnUser('attacker', 'eve', 'Eve')),
-                '{}',
-            );
+            $ceremony->completeRegistration('enrol-1', '{}');
             self::fail('A duplicate credential id must be refused.');
         } catch (InvalidWebAuthnRegistrationException $e) {
             self::assertSame(400, $e->getCode());
@@ -139,6 +140,66 @@ final class WebAuthnCeremonyHardeningTest extends TestCase
         self::assertSame(self::onlyId($first), self::onlyId($second));
         self::assertNotSame(self::onlyId($first), self::onlyId($other));
         self::assertSame(['internal', 'hybrid'], ($first[0] ?? null)?->transports());
+    }
+
+    /** The decoy costs what an enrolled passkey costs: a forged assertion is refused by the same, last check. */
+    public function testAForgedAssertionIsRefusedAtTheSameStepForTheDecoyAndAnEnrolledPasskey(): void
+    {
+        $verifier = new RecordingVerifier(
+            new WebAuthnLibAdapter(WebAuthnFixtureFactory::RP_ID, 'Waffle Test RP', [WebAuthnFixtureFactory::ORIGIN]),
+        );
+        $enrolled = new WebAuthnFixtureFactory();
+        $credentials = new InMemoryCredentialRepository();
+        $credentials->save(
+            new RegisteredCredential(
+                $enrolled->credentialId(),
+                $enrolled->publicKey(),
+                'enrolled-handle',
+                0,
+                ['internal', 'hybrid'],
+            ),
+        );
+        $ceremony = new WebAuthnCeremony($verifier, $credentials, decoySecret: self::DECOY_KEY_MATERIAL);
+        $challenges = new InMemoryChallengeStore();
+        $authenticator = new WebAuthnAuthenticator($verifier, $challenges, $credentials);
+
+        foreach (['enrolled-handle', 'unknown-handle'] as $handle) {
+            $options = $ceremony->startAuthentication($handle);
+            $challenges->put('login', $options);
+            $offered = Base64Url::decode(self::onlyId($verifier->allowed)) ?? '';
+            self::assertNotSame('', $offered);
+            $forged = new WebAuthnFixtureFactory($offered)->assertionResponseJson(
+                $options->challenge(),
+                corruptSignature: true,
+                userHandle: $handle,
+            );
+
+            try {
+                $authenticator->authenticate(new FakeServerRequest(headers: [
+                    WebAuthnAuthenticator::CEREMONY_HEADER => 'login',
+                ])->withBody(new FakeStream($forged)));
+                self::fail('A forged assertion must be refused.');
+            } catch (InvalidWebAuthnAssertionException $refused) {
+                self::assertSame(401, $refused->getCode());
+            }
+        }
+
+        self::assertSame(['Invalid signature.', 'Invalid signature.'], $verifier->refusals);
+    }
+
+    /** Whatever the verifier answers for it, an unknown credential id never logs in. */
+    public function testAnUnknownCredentialIsRefusedEvenWhenTheVerifierAcceptsIt(): void
+    {
+        $challenges = new InMemoryChallengeStore();
+        $challenges->put('login', new StubVerifier()->createAssertionOptions());
+        $authenticator = new WebAuthnAuthenticator(new StubVerifier(), $challenges, new InMemoryCredentialRepository());
+
+        $this->expectException(InvalidWebAuthnAssertionException::class);
+        $this->expectExceptionMessage('Unknown WebAuthn credential.');
+
+        $authenticator->authenticate(new FakeServerRequest(headers: [
+            WebAuthnAuthenticator::CEREMONY_HEADER => 'login',
+        ])->withBody(new FakeStream('{"id":"bm9ib2R5"}')));
     }
 
     public function testNoDecoyForAnEnrolledOrDiscoverableLogin(): void

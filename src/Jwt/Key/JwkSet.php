@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Auth\Jwt\Key;
 
-use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\Exception\InvalidTokenException;
+use Waffle\Commons\Utils\Codec\Base64Url;
 
 /**
  * Key selection over a JWKS `keys` member (RFC 7517 §4, RFC-021 §4.4), used by

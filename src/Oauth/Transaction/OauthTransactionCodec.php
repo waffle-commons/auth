@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Waffle\Commons\Auth\Oauth\Transaction;
 
 use JsonException;
-use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Auth\Exception\OauthException;
 use Waffle\Commons\Contracts\Auth\Constant;
+use Waffle\Commons\Utils\Codec\Base64Url;
 use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**

@@ -26,11 +26,21 @@ use Waffle\Commons\Contracts\Auth\Token\KeyResolverInterface;
  * document is refetched once, at most every {@see self::REFRESH_INTERVAL}
  * seconds, the guard itself living in the injected cache.
  *
+ * A failed fetch is remembered there too. While the provider is down and no
+ * document is cached, one request every {@see self::RETRY_INTERVAL} seconds
+ * asks it again; the others are refused at once instead of each holding its
+ * worker for the client's whole timeout.
  */
 final readonly class JwksKeyResolver implements KeyResolverInterface
 {
     /** Minimum seconds between two unknown-`kid` refetches of one JWKS URI. */
     public const int REFRESH_INTERVAL = 60;
+
+    /** Minimum seconds between two fetches of a JWKS URI whose last fetch failed. */
+    public const int RETRY_INTERVAL = 10;
+
+    /** Seconds a failed fetch is remembered; each failed retry starts them again. */
+    private const int FAILURE_MEMORY = 60;
 
     /**
      * @throws InvalidArgumentException A JWKS URI that is not https (plain HTTP
@@ -69,7 +79,12 @@ final readonly class JwksKeyResolver implements KeyResolverInterface
             $keys = is_array($cached) ? JwkSet::signatureKeys($cached) : $this->refresh($cacheKey);
             $pem = JwkSet::select($keys, $keyId);
 
-            if ($pem === null && is_array($cached) && $keyId !== null && $this->mayRefresh($cacheKey)) {
+            if (
+                $pem === null
+                && is_array($cached)
+                && $keyId !== null
+                && $this->claim($cacheKey . '.refresh', self::REFRESH_INTERVAL)
+            ) {
                 $pem = JwkSet::select($this->refresh($cacheKey), $keyId);
             }
         } catch (\Psr\SimpleCache\InvalidArgumentException $e) {
@@ -89,24 +104,24 @@ final readonly class JwksKeyResolver implements KeyResolverInterface
     }
 
     /**
-     * Claims the once-per-interval refetch slot for this JWKS URI.
+     * Claims a once-per-interval fetch slot, shared by every worker through the cache.
      *
      * @throws \Psr\SimpleCache\InvalidArgumentException
      */
-    private function mayRefresh(string $cacheKey): bool
+    private function claim(string $slot, int $seconds): bool
     {
-        $guardKey = $cacheKey . '.refresh';
-        if ($this->cache->has($guardKey)) {
+        if ($this->cache->has($slot)) {
             return false;
         }
 
-        $this->cache->set($guardKey, true, self::REFRESH_INTERVAL);
+        $this->cache->set($slot, true, $seconds);
 
         return true;
     }
 
     /**
-     * Fetches the document, caches its signature keys, and returns them.
+     * Fetches the document, caches its signature keys, and returns them. After a
+     * failed fetch, only the request that claims the retry slot fetches again.
      *
      * @return list<array<string, string>>
      *
@@ -115,8 +130,27 @@ final readonly class JwksKeyResolver implements KeyResolverInterface
      */
     private function refresh(string $cacheKey): array
     {
-        $keys = $this->fetch();
+        $failed = $cacheKey . '.failed';
+        $retry = $cacheKey . '.retry';
+        if ($this->cache->has($failed) && !$this->claim($retry, self::RETRY_INTERVAL)) {
+            throw new InvalidTokenException(sprintf(
+                'The last fetch of the JWKS document failed; it is fetched again within %d seconds.',
+                self::RETRY_INTERVAL,
+            ));
+        }
+
+        try {
+            $keys = $this->fetch();
+        } catch (InvalidTokenException $failure) {
+            $this->cache->set($failed, true, self::FAILURE_MEMORY);
+            // Again after the failure: the fetch itself may have lasted the interval.
+            $this->cache->set($retry, true, self::RETRY_INTERVAL);
+
+            throw $failure;
+        }
+
         $this->cache->set($cacheKey, $keys, $this->cacheTtl);
+        $this->cache->delete($failed);
 
         return $keys;
     }

@@ -7,11 +7,13 @@ namespace WaffleTests\Commons\Auth\Authenticator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Waffle\Commons\Auth\Authenticator\BasicAuthenticator;
+use Waffle\Commons\Auth\Authenticator\CryptHash;
 use Waffle\Commons\Auth\Exception\AuthenticationException;
 use Waffle\Commons\Auth\Exception\InvalidCredentialConfigurationException;
 use Waffle\Commons\Contracts\Auth\Constant;
 use WaffleTests\Commons\Auth\AbstractTestCase;
 use WaffleTests\Commons\Auth\Helper\FakeServerRequest;
+use WaffleTests\Commons\Auth\Helper\RecordingLogger;
 
 /**
  * S-A07-02: every hash format `password_verify()` accepts is treated as a hash
@@ -21,6 +23,7 @@ use WaffleTests\Commons\Auth\Helper\FakeServerRequest;
  * and out-of-range hash parameters abort construction with a domain exception.
  */
 #[CoversClass(BasicAuthenticator::class)]
+#[CoversClass(CryptHash::class)]
 #[CoversClass(InvalidCredentialConfigurationException::class)]
 final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
 {
@@ -356,6 +359,67 @@ final class BasicAuthenticatorHashFormatTest extends AbstractTestCase
             ['memory_cost' => 262_144, 'time_cost' => 8, 'threads' => 16],
             password_get_info(self::dummyHash($authenticator))['options'],
         );
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function weakHashes(): iterable
+    {
+        $bcrypt = password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 4]);
+
+        yield 'md5-crypt' => [crypt(self::PHRASE, '$1$saltsalt$'), 'MD5-crypt'];
+        yield 'bcrypt cost 4' => [$bcrypt, 'bcrypt with cost 4'];
+        yield 'bcrypt $2b$ cost 9' => ['$2b$09$' . substr($bcrypt, 7), 'bcrypt with cost 9'];
+        yield 'sha256-crypt, 1 round' => [
+            '$5$rounds=1$saltsaltsalt$' . str_repeat('A', 43),
+            'SHA-crypt with 1 rounds',
+        ];
+        yield 'sha512-crypt, 4999 rounds' => [
+            crypt(self::PHRASE, '$6$rounds=4999$saltsaltsalt$'),
+            'SHA-crypt with 4999 rounds',
+        ];
+    }
+
+    /** A hash that is cheap to attack still logs its user in; the log names the user and why, never the hash. */
+    #[DataProvider('weakHashes')]
+    public function testAWeakHashIsReportedOnceAtConstruction(string $hash, string $weakness): void
+    {
+        $logger = new RecordingLogger();
+
+        new BasicAuthenticator(['ada' => $hash, 'svc' => 'opaque-shared-token'], logger: $logger);
+
+        self::assertCount(1, $logger->entries);
+        $entry = $logger->entries[0] ?? null;
+        self::assertSame('warning', $entry['level'] ?? null);
+        self::assertSame(['username' => 'ada', 'weakness' => $weakness], $entry['context']);
+        self::assertStringContainsString('{username}', $entry['message']);
+        self::assertStringNotContainsString(substr($hash, 12), $entry['message']);
+    }
+
+    public function testAWeakHashStillAuthenticates(): void
+    {
+        $authenticator = new BasicAuthenticator(['ada' => crypt(
+            self::PHRASE,
+            '$1$saltsalt$',
+        )], logger: new RecordingLogger());
+
+        self::assertSame('ada', $authenticator->authenticate(self::request('ada', self::PHRASE))->subject);
+    }
+
+    public function testASoundHashOrATokenIsNotReported(): void
+    {
+        $logger = new RecordingLogger();
+
+        new BasicAuthenticator([
+            'bcrypt' => password_hash(self::PHRASE, PASSWORD_BCRYPT, ['cost' => 10]),
+            'argon2id' => password_hash(self::PHRASE, PASSWORD_ARGON2ID),
+            'sha256-crypt' => '$5$rounds=5000$saltsaltsalt$' . str_repeat('A', 43),
+            'sha512-crypt' => crypt(self::PHRASE, '$6$saltsaltsalt$'),
+            'svc' => 'opaque-shared-token',
+        ], logger: $logger);
+
+        self::assertSame([], $logger->entries);
     }
 
     public function testTheDummyHashReusesTheCryptRounds(): void

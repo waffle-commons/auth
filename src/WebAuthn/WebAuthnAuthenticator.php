@@ -13,11 +13,13 @@ use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnAssertionException;
 use Waffle\Commons\Contracts\Auth\AuthenticatorInterface;
 use Waffle\Commons\Contracts\Auth\Constant;
 use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
+use Waffle\Commons\Contracts\Auth\WebAuthn\AssertionOptionsInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\CredentialRepositoryInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\Exception\InvalidWebAuthnAssertionExceptionInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\SignCountCompareAndSetInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnChallengeStoreInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnVerifierInterface;
+use Waffle\Commons\Utils\Codec\Base64Url;
 
 use function is_string;
 
@@ -36,6 +38,10 @@ use function is_string;
  * store and the credential repository are injected and provided by the app.
  * Fail-closed: any missing piece or verification failure throws an
  * {@see \Waffle\Commons\Contracts\Auth\Exception\AuthenticationExceptionInterface}.
+ *
+ * An unknown credential id is refused only after the verification an enrolled
+ * one pays for, run against a key no passkey uses, so the time and the step of
+ * the refusal do not tell the two apart (CWE-208).
  */
 final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
 {
@@ -46,6 +52,12 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
         'The WebAuthn credential repository {repository} does not '
             . 'implement SignCountCompareAndSetInterface: the signature counter is a plain write, so concurrent '
             . 'assertions from a cloned authenticator are not detected.';
+
+    /**
+     * The key an assertion for an unknown credential id is verified against: a P-256 point in COSE form (ES256),
+     * base64url. That assertion is refused whatever the verification answers, so no private half has to stay secret.
+     */
+    private const string DECOY_PUBLIC_KEY = 'pQECAyYgASFYIJeAyjrbHGAdpTE75j2cTBDalxTceShqvX4mnLvIuo_2Ilgg2OJtr2C5dcJ-Lqw8UwqskGHFY0PayjPx0N7HZXvGMPA';
 
     /**
      * @param LoggerInterface|null $logger Told once, here at construction (per
@@ -86,11 +98,20 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
         }
 
         $clientResponseJson = (string) $request->getBody();
-        $credentialId = $this->credentialId($clientResponseJson);
+        ['id' => $credentialId, 'userHandle' => $userHandle] = self::asserted($clientResponseJson);
 
         $credential = $this->credentials->findByCredentialId($credentialId);
         if ($credential === null) {
-            throw new InvalidWebAuthnAssertionException('Unknown WebAuthn credential.');
+            throw $this->refusalOfUnknown(
+                $options,
+                $clientResponseJson,
+                new RegisteredCredential(
+                    credentialId: $credentialId,
+                    publicKey: self::DECOY_PUBLIC_KEY,
+                    userHandle: $userHandle,
+                    signCount: 0,
+                ),
+            );
         }
 
         $newSignCount = $this->verifier->verifyAssertion($options, $clientResponseJson, $credential);
@@ -104,6 +125,26 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
                 previous: $e,
             );
         }
+    }
+
+    /**
+     * The refusal of a credential id nobody registered, after the checks an enrolled one goes through. `$decoy`
+     * carries the asserted id and user handle, so those checks reach the signature, as they do for a wrong
+     * signature under an enrolled id.
+     */
+    private function refusalOfUnknown(
+        AssertionOptionsInterface $options,
+        string $clientResponseJson,
+        RegisteredCredential $decoy,
+    ): InvalidWebAuthnAssertionException {
+        $refused = null;
+        try {
+            $this->verifier->verifyAssertion($options, $clientResponseJson, $decoy);
+        } catch (InvalidWebAuthnAssertionExceptionInterface $e) {
+            $refused = $e;
+        }
+
+        return new InvalidWebAuthnAssertionException('Unknown WebAuthn credential.', previous: $refused);
     }
 
     /**
@@ -132,14 +173,17 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
 
     /**
      * The (base64url) credential id the browser reported, used to locate the
-     * stored passkey. The PSR-7 body is the scheme's untyped wire boundary, so
+     * stored passkey, and the user handle it asserts, decoded (empty when it
+     * asserts none). The PSR-7 body is the scheme's untyped wire boundary, so
      * the `json_decode()` shape is narrowed by `is_string()` before use and a
      * malformed body fails closed.
+     *
+     * @return array{id: string, userHandle: string}
      *
      * @throws InvalidWebAuthnAssertionException When the body is not a WebAuthn
      *         credential carrying a string `id`.
      */
-    private function credentialId(string $clientResponseJson): string
+    private static function asserted(string $clientResponseJson): array
     {
         try {
             $decoded = json_decode($clientResponseJson, associative: true, flags: JSON_THROW_ON_ERROR);
@@ -152,6 +196,9 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
             throw new InvalidWebAuthnAssertionException('The WebAuthn assertion body is missing a credential id.');
         }
 
-        return $id;
+        $response = $decoded['response'] ?? null;
+        $handle = is_array($response) ? $response['userHandle'] ?? null : null;
+
+        return ['id' => $id, 'userHandle' => is_string($handle) ? Base64Url::decode($handle) ?? '' : ''];
     }
 }

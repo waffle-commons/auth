@@ -6,6 +6,8 @@ namespace Waffle\Commons\Auth\Jwt;
 
 use SensitiveParameter;
 use Waffle\Commons\Auth\Exception\InvalidTokenException;
+use Waffle\Commons\Auth\Jwt\Key\JwkSet;
+use Waffle\Commons\Auth\Jwt\Key\RsaPublicKey;
 use Waffle\Commons\Contracts\Auth\Token\KeyResolverInterface;
 use Waffle\Commons\Contracts\Auth\Token\TokenValidatorInterface;
 use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
@@ -86,9 +88,12 @@ final readonly class JwtValidator implements TokenValidatorInterface
             throw new InvalidTokenException('RS256 requires a PEM public key.');
         }
 
-        $publicKey = openssl_pkey_get_public($key);
-        if ($publicKey === false) {
-            throw new InvalidTokenException('RS256 public key could not be loaded.');
+        $publicKey = RsaPublicKey::load($key);
+        if ($publicKey === null) {
+            throw new InvalidTokenException(sprintf(
+                'RS256 public key could not be loaded as an RSA key of at least %d bits.',
+                JwkSet::MIN_MODULUS_BITS,
+            ));
         }
 
         $result = openssl_verify($parts->signingInput, $parts->signature, $publicKey, OPENSSL_ALGO_SHA256);

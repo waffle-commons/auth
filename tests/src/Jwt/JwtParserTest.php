@@ -6,10 +6,10 @@ namespace WaffleTests\Commons\Auth\Jwt;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\Exception\InvalidTokenException;
 use Waffle\Commons\Auth\Jwt\JwtParser;
 use Waffle\Commons\Auth\Jwt\JwtParts;
+use Waffle\Commons\Utils\Codec\Base64Url;
 use WaffleTests\Commons\Auth\AbstractTestCase;
 
 #[CoversClass(JwtParser::class)]

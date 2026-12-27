@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Auth\Uab;
 
-use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Contracts\Auth\Assertion\AssertionSignerInterface;
 use Waffle\Commons\Contracts\Auth\Assertion\UserAssertionInterface;
 use Waffle\Commons\Contracts\Auth\Constant;
+use Waffle\Commons\Utils\Codec\Base64Url;
 use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**

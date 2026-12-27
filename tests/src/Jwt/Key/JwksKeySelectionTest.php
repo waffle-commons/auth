@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace WaffleTests\Commons\Auth\Jwt\Key;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use Psr\Http\Client\ClientInterface;
 use Waffle\Commons\Auth\Exception\InvalidTokenException;
 use Waffle\Commons\Auth\Jwt\Key\JwkConverter;
 use Waffle\Commons\Auth\Jwt\Key\JwkSet;
@@ -86,6 +87,67 @@ final class JwksKeySelectionTest extends AbstractTestCase
         }
     }
 
+    /** A provider that is down costs one fetch per interval, whatever the number of requests, and is found again. */
+    public function testAProviderThatIsDownIsAskedOncePerInterval(): void
+    {
+        $pair = JwtMinter::rsaKeyPair();
+        $http = new FakeHttpClient();
+        $cache = new FakeCache();
+        $resolver = new JwksKeyResolver(self::JWKS_URI, $http, new FakeFactories(), $cache);
+
+        foreach ([1, 2] as $fetches) {
+            $http->queue(new FakeResponse(503, ''));
+            foreach (['a', 'b', 'c'] as $kid) {
+                self::assertRefused($resolver, $kid);
+                self::assertCount($fetches, $http->sent);
+            }
+
+            self::expire($cache, JwksKeyResolver::RETRY_INTERVAL);
+        }
+
+        $http->queue(self::documentResponse([self::jwk($pair, 'k1')]));
+        foreach ([1, 2] as $attempt) {
+            self::assertSame(
+                JwkConverter::rsaToPem($pair->modulus, $pair->exponent),
+                $resolver->resolve('RS256', 'k1'),
+                sprintf('Attempt %d finds the provider again.', $attempt),
+            );
+        }
+
+        self::assertCount(3, $http->sent);
+
+        // The outage is forgotten: a document that expires later is fetched by whoever needs it.
+        self::expire($cache, 3_600);
+        $http->queue(self::documentResponse([self::jwk($pair, 'k1')]));
+        $resolver->resolve('RS256', 'k1');
+        self::assertCount(4, $http->sent);
+    }
+
+    /** While one request asks a provider that was down again, the others are refused without waiting for it. */
+    public function testOnlyOneRequestAsksAgainAProviderThatWasDown(): void
+    {
+        $cache = new FakeCache();
+        $down = new FakeHttpClient();
+        $down->queue(new FakeResponse(503, ''));
+        self::assertRefused(new JwksKeyResolver(self::JWKS_URI, $down, new FakeFactories(), $cache), 'k1');
+        self::expire($cache, JwksKeyResolver::RETRY_INTERVAL);
+
+        $other = new FakeHttpClient();
+        $meanwhile = new JwksKeyResolver(self::JWKS_URI, $other, new FakeFactories(), $cache);
+        $slow = $this->createMock(ClientInterface::class);
+        $slow
+            ->expects(self::once())
+            ->method('sendRequest')
+            ->willReturnCallback(static function () use ($meanwhile): FakeResponse {
+                self::assertRefused($meanwhile, 'k1');
+
+                return new FakeResponse(503, '');
+            });
+
+        self::assertRefused(new JwksKeyResolver(self::JWKS_URI, $slow, new FakeFactories(), $cache), 'k1');
+        self::assertCount(0, $other->sent);
+    }
+
     public function testATokenWithoutKidNeverTriggersARefetch(): void
     {
         $http = new FakeHttpClient();
@@ -99,6 +161,24 @@ final class JwksKeySelectionTest extends AbstractTestCase
             } catch (InvalidTokenException) {
                 self::assertCount(1, $http->sent, sprintf('Attempt %d stays on the cached document.', $attempt));
             }
+        }
+    }
+
+    private static function assertRefused(JwksKeyResolver $resolver, string $kid): void
+    {
+        try {
+            $resolver->resolve('RS256', $kid);
+            self::fail('No key can be resolved without the document.');
+        } catch (InvalidTokenException $refused) {
+            self::assertStringContainsString('JWKS', $refused->getMessage());
+        }
+    }
+
+    /** Lets the entries stored for `$ttl` seconds expire. */
+    private static function expire(FakeCache $cache, int $ttl): void
+    {
+        foreach (array_keys($cache->ttls, $ttl, true) as $key) {
+            $cache->delete($key);
         }
     }
 

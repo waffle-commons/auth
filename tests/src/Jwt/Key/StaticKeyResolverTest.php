@@ -8,11 +8,13 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Waffle\Commons\Auth\Exception\InvalidTokenException;
 use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
+use Waffle\Commons\Auth\Jwt\Key\RsaPublicKey;
 use Waffle\Commons\Auth\Jwt\Key\StaticKeyResolver;
 use WaffleTests\Commons\Auth\AbstractTestCase;
 use WaffleTests\Commons\Auth\Helper\JwtMinter;
 
 #[CoversClass(StaticKeyResolver::class)]
+#[CoversClass(RsaPublicKey::class)]
 final class StaticKeyResolverTest extends AbstractTestCase
 {
     /** Draws per key encoding: a false refusal of a strong key must not hide in a lucky draw. */
@@ -53,13 +55,40 @@ final class StaticKeyResolverTest extends AbstractTestCase
         new StaticKeyResolver(['HS256' => 'only-sixteen-by.']);
     }
 
-    public function testMinimumFloorIsScopedToHsAlgorithmsOnly(): void
+    /** An algorithm no validator verifies here is not judged: its key is returned as configured. */
+    public function testAnotherAlgorithmsKeyIsReturnedAsConfigured(): void
     {
-        // RS256 keys are PEM material, not a raw HMAC secret — a short
-        // placeholder must NOT trip the HS*-only length floor.
-        $resolver = new StaticKeyResolver(['RS256' => 'short']);
+        self::assertSame('short', new StaticKeyResolver(['ES256' => 'short'])->resolve('ES256'));
+    }
 
-        self::assertSame('short', $resolver->resolve('RS256'));
+    public function testAnRs256KeyOf2048BitsIsAccepted(): void
+    {
+        $pem = JwtMinter::rsaKeyPair()->publicPem;
+
+        self::assertSame($pem, new StaticKeyResolver(['RS256' => $pem])->resolve('RS256'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unfitRsaKeys(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'not PEM' => ['short'];
+        yield 'a PEM that does not parse' => ["-----BEGIN PUBLIC KEY-----\ngarbage\n-----END PUBLIC KEY-----"];
+        yield 'RSA, 1024 bits' => [JwtMinter::rsaKeyPair(1_024)->publicPem];
+        yield 'an elliptic-curve key' => [JwtMinter::ecPublicPem()];
+    }
+
+    #[DataProvider('unfitRsaKeys')]
+    public function testAnRs256KeyThatIsNotAnRsaKeyOf2048BitsStopsTheBoot(string $key): void
+    {
+        $this->expectException(MissingAuthSecretException::class);
+        $this->expectExceptionMessage(
+            'The static key for algorithm "RS256" is not a PEM RSA public key of at least 2048 bits',
+        );
+
+        new StaticKeyResolver(['RS256' => $key]);
     }
 
     /**

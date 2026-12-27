@@ -6,7 +6,6 @@ namespace WaffleTests\Commons\Auth\WebAuthn;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\WebAuthn\AssertionOptions;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnAssertionException;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnRegistrationException;
@@ -15,6 +14,7 @@ use Waffle\Commons\Auth\WebAuthn\RegistrationOptions;
 use Waffle\Commons\Auth\WebAuthn\WebAuthnLibAdapter;
 use Waffle\Commons\Auth\WebAuthn\WebAuthnUser;
 use Waffle\Commons\Contracts\Auth\WebAuthn\RegisteredCredentialInterface;
+use Waffle\Commons\Utils\Codec\Base64Url;
 use WaffleTests\Commons\Auth\WebAuthn\Helper\W3cTestVectors;
 
 use function bin2hex;

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Auth\WebAuthn;
 
-use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnRegistrationException;
 use Waffle\Commons\Auth\WebAuthn\Exception\WebAuthnException;
@@ -18,6 +17,7 @@ use Waffle\Commons\Contracts\Auth\WebAuthn\RegistrationOptionsInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnRegistrationStoreInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnUserInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnVerifierInterface;
+use Waffle\Commons\Utils\Codec\Base64Url;
 use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**
@@ -85,9 +85,13 @@ final readonly class WebAuthnCeremony
     /**
      * Replay the options the server issued for the enrolment ceremony `$ceremonyId`
      * (taken, single use, from the injected {@see WebAuthnRegistrationStoreInterface}),
-     * then verify and persist as {@see self::finishRegistration()} does. The
-     * preferred entry point: the client never supplies the options it is verified
-     * against, so it cannot pick the user handle or drop user verification.
+     * then verify the attestation response against them, persist the credential
+     * and return what was stored. The client never supplies the options it is
+     * verified against, so it cannot pick the user handle or drop user verification.
+     *
+     * A credential id that is already registered (to anyone) is refused
+     * (WebAuthn L3 §7.1 step 22): with `none` attestation a client chooses its
+     * credential id, and saving it would replace another user's passkey.
      *
      * @throws InvalidWebAuthnRegistrationException Unknown, consumed or expired ceremony.
      * @throws InvalidWebAuthnRegistrationExceptionInterface A failed attestation, or
@@ -105,26 +109,32 @@ final readonly class WebAuthnCeremony
             throw new InvalidWebAuthnRegistrationException('Unknown or expired WebAuthn registration ceremony.');
         }
 
-        return $this->finishRegistration($options, $clientResponseJson);
+        return $this->enrol($options, $clientResponseJson);
     }
 
     /**
-     * Verify an attestation response against the issued options and persist the
-     * resulting credential, returning what was stored.
-     *
-     * `$options` MUST be the exact options the server issued and kept server-side
-     * (never options returned by the client); prefer
-     * {@see self::completeRegistration()}, which enforces that.
-     *
-     * A credential id that is already registered (to anyone) is refused
-     * (WebAuthn L3 §7.1 step 22): with `none` attestation a client chooses its
-     * credential id, and saving it would replace another user's passkey.
+     * Verify and persist as {@see self::completeRegistration()} does, against the
+     * options the caller passes: they MUST be the exact options the server issued
+     * and kept server-side, never options returned by the client, and nothing here
+     * can check it.
      *
      * @throws InvalidWebAuthnRegistrationExceptionInterface When attestation
      *         verification fails or the credential id is already registered (the
      *         credential is never persisted).
      */
+    #[\Deprecated(message: 'use completeRegistration()', since: '0.1.0-beta8')]
     public function finishRegistration(
+        RegistrationOptionsInterface $options,
+        string $clientResponseJson,
+    ): RegisteredCredentialInterface {
+        return $this->enrol($options, $clientResponseJson);
+    }
+
+    /**
+     * @throws InvalidWebAuthnRegistrationExceptionInterface A failed attestation, or
+     *         an already-registered credential id.
+     */
+    private function enrol(
         RegistrationOptionsInterface $options,
         string $clientResponseJson,
     ): RegisteredCredentialInterface {
@@ -146,8 +156,11 @@ final readonly class WebAuthnCeremony
      * opaque, random surrogate or come from an authenticated context, never a
      * username or email an unauthenticated caller supplies. With a decoy secret
      * configured, an unknown non-empty handle gets one deterministic decoy
-     * descriptor instead of an empty list, so the response does not tell
-     * enrolled and unknown handles apart.
+     * descriptor instead of an empty list, and {@see WebAuthnAuthenticator}
+     * refuses an assertion made with it at the same step as a wrong signature.
+     * The decoy is always one descriptor, with a 32-byte id and the transports of
+     * a platform passkey: it does not hide a user who has several passkeys, or one
+     * of another kind, which is why the handle must stay opaque.
      *
      * @throws WebAuthnExceptionInterface The options cannot be built (fail-closed).
      */

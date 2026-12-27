@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace WaffleTests\Commons\Auth\Uab;
 
 use PHPUnit\Framework\Attributes\CoversClass;
-use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\Exception\ExpiredAssertionException;
 use Waffle\Commons\Auth\Exception\InvalidAssertionException;
 use Waffle\Commons\Auth\Exception\SignatureVerificationException;
@@ -13,6 +12,7 @@ use Waffle\Commons\Auth\Uab\AuthBridgeSigner;
 use Waffle\Commons\Auth\Uab\AuthBridgeVerifier;
 use Waffle\Commons\Auth\Uab\UserAssertion;
 use Waffle\Commons\Contracts\Auth\Constant;
+use Waffle\Commons\Utils\Codec\Base64Url;
 use WaffleTests\Commons\Auth\AbstractTestCase;
 
 #[CoversClass(AuthBridgeVerifier::class)]
