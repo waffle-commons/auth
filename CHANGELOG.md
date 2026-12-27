@@ -49,6 +49,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - Second audit, S-WA-02 (LOW, auth).
 - `symfony/serializer` `~8.1.15 || ^8.2.2`, the first releases without the published advisories (CVE-2026-133752, CVE-2026-133761, and the seven of 2026-12-16: CVE-2026-149609, -149611, -149613, -149614, -149615, -149636 and -151725), so a project can no longer resolve an affected version. 8.2.0 and 8.2.1 are affected too, which the constraint excludes. The lock also takes `spomky-labs/pki-framework` 1.7.0 (GHSA-p4fv-3wh4-fgcj: the cost of a certificate chain's name constraints).
 - Second audit, S-A09-02 (LOW, auth).
+- Second audit, S-A03-01 (MEDIUM, skeleton).
 
 ### Changed
 - **The 0.1.0-beta8 auth contracts (FRZ-01).**
@@ -61,6 +62,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - Depends on `waffle-commons/utils` (allowed by the perimeter).
 - CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.21.4, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
+- `composer igor` runs `scripts/igor-pinned.sh`: igor-php 0.11.0, the release pinned there, kept in `vendor/` after its first download.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
 - Three method-level `#[WorkerSafe]` marks on writes through the injected PSR-16 store are gone: with `Psr\` among igor's safe namespaces, igor no longer flags them.
 - The decoded JSON shapes (JWT header and claims, OIDC discovery, token responses, WebAuthn options) are documented as `array<string, scalar|array|null>` instead of `mixed` values (M-security-02); `UserIdentity::$claims` keeps the contracts' `UserIdentityInterface` type.
