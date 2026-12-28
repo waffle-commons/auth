@@ -19,7 +19,6 @@ use Waffle\Commons\Contracts\Auth\WebAuthn\Exception\InvalidWebAuthnAssertionExc
 use Waffle\Commons\Contracts\Auth\WebAuthn\SignCountCompareAndSetInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnChallengeStoreInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnVerifierInterface;
-use Waffle\Commons\Utils\Codec\Base64Url;
 
 use function is_string;
 
@@ -40,8 +39,8 @@ use function is_string;
  * {@see \Waffle\Commons\Contracts\Auth\Exception\AuthenticationExceptionInterface}.
  *
  * An unknown credential id is refused only after the verification an enrolled
- * one pays for, run against a key no passkey uses, so the time and the step of
- * the refusal do not tell the two apart (CWE-208).
+ * ES256 passkey pays for, run against a key no passkey uses, so the time and the
+ * step of the refusal do not tell the two apart (CWE-208).
  */
 final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
 {
@@ -98,20 +97,11 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
         }
 
         $clientResponseJson = (string) $request->getBody();
-        ['id' => $credentialId, 'userHandle' => $userHandle] = self::asserted($clientResponseJson);
+        $credentialId = self::credentialId($clientResponseJson);
 
         $credential = $this->credentials->findByCredentialId($credentialId);
         if ($credential === null) {
-            throw $this->refusalOfUnknown(
-                $options,
-                $clientResponseJson,
-                new RegisteredCredential(
-                    credentialId: $credentialId,
-                    publicKey: self::DECOY_PUBLIC_KEY,
-                    userHandle: $userHandle,
-                    signCount: 0,
-                ),
-            );
+            throw $this->refusalOfUnknown($options, $clientResponseJson, $credentialId);
         }
 
         $newSignCount = $this->verifier->verifyAssertion($options, $clientResponseJson, $credential);
@@ -128,15 +118,21 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
     }
 
     /**
-     * The refusal of a credential id nobody registered, after the checks an enrolled one goes through. `$decoy`
-     * carries the asserted id and user handle, so those checks reach the signature, as they do for a wrong
-     * signature under an enrolled id.
+     * The refusal of a credential id nobody registered, after the checks an enrolled one goes through. They reach the
+     * signature, as they do for a wrong signature under an enrolled id: the verifier compares the user handle last,
+     * so the decoy needs none.
      */
     private function refusalOfUnknown(
         AssertionOptionsInterface $options,
         string $clientResponseJson,
-        RegisteredCredential $decoy,
+        string $credentialId,
     ): InvalidWebAuthnAssertionException {
+        $decoy = new RegisteredCredential(
+            credentialId: $credentialId,
+            publicKey: self::DECOY_PUBLIC_KEY,
+            userHandle: '',
+            signCount: 0,
+        );
         $refused = null;
         try {
             $this->verifier->verifyAssertion($options, $clientResponseJson, $decoy);
@@ -173,17 +169,14 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
 
     /**
      * The (base64url) credential id the browser reported, used to locate the
-     * stored passkey, and the user handle it asserts, decoded (empty when it
-     * asserts none). The PSR-7 body is the scheme's untyped wire boundary, so
+     * stored passkey. The PSR-7 body is the scheme's untyped wire boundary, so
      * the `json_decode()` shape is narrowed by `is_string()` before use and a
      * malformed body fails closed.
-     *
-     * @return array{id: string, userHandle: string}
      *
      * @throws InvalidWebAuthnAssertionException When the body is not a WebAuthn
      *         credential carrying a string `id`.
      */
-    private static function asserted(string $clientResponseJson): array
+    private static function credentialId(string $clientResponseJson): string
     {
         try {
             $decoded = json_decode($clientResponseJson, associative: true, flags: JSON_THROW_ON_ERROR);
@@ -196,9 +189,6 @@ final readonly class WebAuthnAuthenticator implements AuthenticatorInterface
             throw new InvalidWebAuthnAssertionException('The WebAuthn assertion body is missing a credential id.');
         }
 
-        $response = $decoded['response'] ?? null;
-        $handle = is_array($response) ? $response['userHandle'] ?? null : null;
-
-        return ['id' => $id, 'userHandle' => is_string($handle) ? Base64Url::decode($handle) ?? '' : ''];
+        return $id;
     }
 }

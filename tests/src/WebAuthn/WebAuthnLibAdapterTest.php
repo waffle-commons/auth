@@ -465,7 +465,7 @@ final class WebAuthnLibAdapterTest extends TestCase
     {
         // Cross-user replay: a genuine, correctly-signed assertion from this
         // authenticator, but the wire userHandle belongs to a different user than
-        // the stored credential's owner — the library's user-handle binding rejects it.
+        // the stored credential's owner. The adapter refuses it once the signature holds.
         $adapter = $this->adapter();
         $fixture = new WebAuthnFixtureFactory();
 
@@ -478,6 +478,7 @@ final class WebAuthnLibAdapterTest extends TestCase
         $assertionOptions = $adapter->createAssertionOptions([$credential]);
 
         $this->expectException(InvalidWebAuthnAssertionException::class);
+        $this->expectExceptionMessage('names another user than the owner of the credential');
 
         $adapter->verifyAssertion(
             $assertionOptions,

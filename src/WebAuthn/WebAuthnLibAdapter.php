@@ -250,6 +250,10 @@ final readonly class WebAuthnLibAdapter implements WebAuthnVerifierInterface
     }
 
     /**
+     * The user handle the client asserts is compared with the credential's once the signature holds. The library
+     * compares it before any cryptography: a client that asserts another one would then learn, from the time or the
+     * step of the refusal, whether the credential id is registered (CWE-208, {@see WebAuthnAuthenticator}).
+     *
      * @throws InvalidWebAuthnAssertionException When assertion verification fails.
      */
     #[\Override]
@@ -274,13 +278,20 @@ final readonly class WebAuthnLibAdapter implements WebAuthnVerifierInterface
                 throw new InvalidWebAuthnAssertionException(self::CROSS_ORIGIN_REFUSED);
             }
 
+            $asserted = $response->userHandle ?? '';
+            $userHandle = $asserted === '' ? $credential->userHandle() : $asserted;
             $verified = $this->assertionValidator->check(
-                $this->toCredentialRecord($credential),
+                $this->toCredentialRecord($credential, $userHandle),
                 $response,
                 $requestOptions,
                 $this->relyingPartyId,
-                $credential->userHandle(),
+                $userHandle,
             );
+            if (!hash_equals($credential->userHandle(), $userHandle)) {
+                throw new InvalidWebAuthnAssertionException(
+                    'The WebAuthn assertion names another user than the owner of the credential.',
+                );
+            }
         } catch (InvalidWebAuthnAssertionException $e) {
             throw $e;
         } catch (Throwable $e) {
@@ -358,9 +369,11 @@ final readonly class WebAuthnLibAdapter implements WebAuthnVerifierInterface
     }
 
     /**
+     * @param string $userHandle The handle the library's checks run with: the asserted one, compared afterwards.
+     *
      * @throws WebAuthnException When a stored credential field is not base64url.
      */
-    private function toCredentialRecord(RegisteredCredentialInterface $credential): CredentialRecord
+    private function toCredentialRecord(RegisteredCredentialInterface $credential, string $userHandle): CredentialRecord
     {
         return CredentialRecord::create(
             publicKeyCredentialId: $this->decode($credential->credentialId()),
@@ -370,7 +383,7 @@ final readonly class WebAuthnLibAdapter implements WebAuthnVerifierInterface
             trustPath: EmptyTrustPath::create(),
             aaguid: new NilUuid(),
             credentialPublicKey: $this->decode($credential->publicKey()),
-            userHandle: $credential->userHandle(),
+            userHandle: $userHandle,
             counter: $credential->signCount(),
         );
     }

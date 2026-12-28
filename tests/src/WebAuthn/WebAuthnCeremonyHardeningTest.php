@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace WaffleTests\Commons\Auth\WebAuthn;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Waffle\Commons\Auth\Exception\MissingAuthSecretException;
@@ -142,9 +143,29 @@ final class WebAuthnCeremonyHardeningTest extends TestCase
         self::assertSame(['internal', 'hybrid'], ($first[0] ?? null)?->transports());
     }
 
-    /** The decoy costs what an enrolled passkey costs: a forged assertion is refused by the same, last check. */
-    public function testAForgedAssertionIsRefusedAtTheSameStepForTheDecoyAndAnEnrolledPasskey(): void
+    /**
+     * What a client may assert about the user: the handle (null: the one the login was started for), and the padding
+     * written after it. Both handles of the test take one `=`.
+     *
+     * @return iterable<string, array{string|null, string}>
+     */
+    public static function assertedUserHandles(): iterable
     {
+        yield 'the requested handle' => [null, ''];
+        yield 'the requested handle, padded' => [null, '='];
+        yield 'another handle' => ['another-handle', ''];
+        yield 'no handle' => ['', ''];
+    }
+
+    /**
+     * The decoy costs what an enrolled passkey costs: a forged assertion is refused by the signature check, whatever
+     * user handle it carries.
+     */
+    #[DataProvider('assertedUserHandles')]
+    public function testAForgedAssertionIsRefusedAtTheSameStepForTheDecoyAndAnEnrolledPasskey(
+        ?string $asserted,
+        string $padding,
+    ): void {
         $verifier = new RecordingVerifier(
             new WebAuthnLibAdapter(WebAuthnFixtureFactory::RP_ID, 'Waffle Test RP', [WebAuthnFixtureFactory::ORIGIN]),
         );
@@ -154,7 +175,7 @@ final class WebAuthnCeremonyHardeningTest extends TestCase
             new RegisteredCredential(
                 $enrolled->credentialId(),
                 $enrolled->publicKey(),
-                'enrolled-handle',
+                'enrolled-handle-1',
                 0,
                 ['internal', 'hybrid'],
             ),
@@ -163,7 +184,7 @@ final class WebAuthnCeremonyHardeningTest extends TestCase
         $challenges = new InMemoryChallengeStore();
         $authenticator = new WebAuthnAuthenticator($verifier, $challenges, $credentials);
 
-        foreach (['enrolled-handle', 'unknown-handle'] as $handle) {
+        foreach (['enrolled-handle-1', 'unknown-handle'] as $handle) {
             $options = $ceremony->startAuthentication($handle);
             $challenges->put('login', $options);
             $offered = Base64Url::decode(self::onlyId($verifier->allowed)) ?? '';
@@ -171,7 +192,8 @@ final class WebAuthnCeremonyHardeningTest extends TestCase
             $forged = new WebAuthnFixtureFactory($offered)->assertionResponseJson(
                 $options->challenge(),
                 corruptSignature: true,
-                userHandle: $handle,
+                userHandle: $asserted ?? $handle,
+                userHandlePadding: $padding,
             );
 
             try {

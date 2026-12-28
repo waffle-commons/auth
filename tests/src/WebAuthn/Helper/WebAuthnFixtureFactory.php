@@ -166,6 +166,7 @@ final class WebAuthnFixtureFactory
      *        the library's `CheckSignature` step rejects it (challenge/origin still valid).
      * @param string $userHandle  The wire user handle (raw, pre-base64url); a value not owned by
      *        the stored credential trips the user-handle binding check.
+     * @param string $userHandlePadding What follows the encoded handle: a correct padding is tolerated.
      */
     public function assertionResponseJson(
         string $challengeB64u,
@@ -174,6 +175,7 @@ final class WebAuthnFixtureFactory
         bool $userVerified = true,
         bool $corruptSignature = false,
         string $userHandle = self::USER_HANDLE,
+        string $userHandlePadding = '',
     ): string {
         $rpIdHash = hash('sha256', self::RP_ID, true);
         // flags: UP(0x01) always set; UV(0x04) only when the user was verified.
@@ -198,7 +200,7 @@ final class WebAuthnFixtureFactory
             'signature' => Base64Url::encode($signature),
             // The wire user handle is base64url-encoded; the library decodes it to
             // the raw handle that the stored credential keys on.
-            'userHandle' => Base64Url::encode($userHandle),
+            'userHandle' => Base64Url::encode($userHandle) . $userHandlePadding,
         ]);
     }
 

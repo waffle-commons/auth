@@ -10,6 +10,8 @@ use Waffle\Commons\Utils\Codec\Base64Url as SharedBase64Url;
  * The name auth's base64url codec had before utils took it over. Both methods
  * are deprecated and only delegate to {@see SharedBase64Url}, the one copy the
  * security paths share: import that one.
+ *
+ * @deprecated since 0.1.0-beta8: use Waffle\Commons\Utils\Codec\Base64Url; removed in 1.0.0-RC1
  */
 final readonly class Base64Url
 {
