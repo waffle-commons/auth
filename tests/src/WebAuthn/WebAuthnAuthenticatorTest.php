@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace WaffleTests\Commons\Auth\WebAuthn;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\StreamInterface;
+use RuntimeException;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnAssertionException;
 use Waffle\Commons\Auth\WebAuthn\WebAuthnAuthenticator;
 use Waffle\Commons\Auth\WebAuthn\WebAuthnLibAdapter;
@@ -111,6 +114,63 @@ final class WebAuthnAuthenticatorTest extends TestCase
         $request = $this->request('{not-json');
 
         $this->expectException(InvalidWebAuthnAssertionException::class);
+
+        $this->authenticator()->authenticate($request);
+    }
+
+    /** The caller is unknown until the assertion is verified: a body no browser sends is not decoded for them. */
+    public function testRejectsABodyLongerThanAnAssertionCanBe(): void
+    {
+        $this->enrolAndStage();
+        $body = new FakeStream('{"id":"x","padding":"' . str_repeat('a', 200_000) . '"}');
+        $request = $this->request('')->withBody($body);
+
+        try {
+            $this->authenticator()->authenticate($request);
+            self::fail('A body past the limit must be refused.');
+        } catch (InvalidWebAuthnAssertionException $refusal) {
+            self::assertSame('The WebAuthn assertion body is too long.', $refusal->getMessage());
+            // Reading stopped one byte past the limit, enough to know that the body is longer.
+            self::assertSame(65_537, $body->tell());
+        }
+    }
+
+    public function testAuthenticatesAnAssertionOfTheLongestLength(): void
+    {
+        $options = $this->enrolAndStage();
+        $assertion = str_pad($this->fixture->assertionResponseJson($options->challenge(), 12), 65_536);
+
+        $identity = $this->authenticator()->authenticate($this->request($assertion));
+
+        self::assertSame($this->fixture->userHandle(), $identity->subject);
+    }
+
+    public function testRejectsABodyThatCannotBeRead(): void
+    {
+        $this->enrolAndStage();
+        $broken = $this->createStub(StreamInterface::class);
+        $broken->method('read')->willThrowException(new RuntimeException('The client went away.'));
+
+        $this->expectException(InvalidWebAuthnAssertionException::class);
+        $this->expectExceptionMessage('The WebAuthn assertion body cannot be read.');
+
+        $this->authenticator()->authenticate($this->request('')->withBody($broken));
+    }
+
+    /**
+     * An assertion nests its extension results a few levels deep: sixteen levels are read, no more.
+     *
+     * @param non-negative-int $lists
+     */
+    #[TestWith([14, 'Unknown WebAuthn credential.'])]
+    #[TestWith([15, 'The WebAuthn assertion body is not valid JSON.'])]
+    public function testRejectsABodyThatNestsTooDeeply(int $lists, string $message): void
+    {
+        $this->enrolAndStage();
+        $request = $this->request('{"id":"x","deep":' . str_repeat('[', $lists) . '1' . str_repeat(']', $lists) . '}');
+
+        $this->expectException(InvalidWebAuthnAssertionException::class);
+        $this->expectExceptionMessage($message);
 
         $this->authenticator()->authenticate($request);
     }

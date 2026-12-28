@@ -52,6 +52,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - Second audit, S-A03-01 (MEDIUM, skeleton).
 
 ### Changed
+- `WebAuthnAuthenticator` reads at most 64 KiB of an assertion body, sixteen levels deep: the caller is not authenticated yet, and a browser sends a few kilobytes. A longer or deeper body is refused (401).
 - **The 0.1.0-beta8 auth contracts (FRZ-01).**
   - `JwtAuthenticator` and `BasicAuthenticator` match their scheme name case-insensitively, followed by one or more spaces (RFC 9110 §11.1, D-011, D-012).
   - `ClientCredentialsProvider` throws `ClientCredentialsException` when the grant fails, instead of `OauthException`, and `AuthenticatedSettlingClient::settleRequests()` settles a request a provider refuses as that failure instead of throwing: the rest of the batch still goes out (D-013).
