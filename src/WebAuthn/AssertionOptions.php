@@ -55,7 +55,7 @@ final class AssertionOptions implements AssertionOptionsInterface
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<string, scalar|array|null>
      *
      * @throws \Waffle\Commons\Auth\WebAuthn\Exception\WebAuthnException When the
      *         stored options JSON is corrupted (not a decodable object).

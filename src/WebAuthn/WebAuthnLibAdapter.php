@@ -7,7 +7,6 @@ namespace Waffle\Commons\Auth\WebAuthn;
 use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Component\Uid\NilUuid;
 use Throwable;
-use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnAssertionException;
 use Waffle\Commons\Auth\WebAuthn\Exception\InvalidWebAuthnRegistrationException;
 use Waffle\Commons\Auth\WebAuthn\Exception\WebAuthnException;
@@ -16,6 +15,7 @@ use Waffle\Commons\Contracts\Auth\WebAuthn\RegisteredCredentialInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\RegistrationOptionsInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnUserInterface;
 use Waffle\Commons\Contracts\Auth\WebAuthn\WebAuthnVerifierInterface;
+use Waffle\Commons\Utils\Codec\Base64Url;
 use Webauthn\AttestationStatement\AttestationStatementSupportManager;
 use Webauthn\AttestationStatement\NoneAttestationStatementSupport;
 use Webauthn\AuthenticatorAssertionResponse;
@@ -48,10 +48,20 @@ use Webauthn\TrustPath\EmptyTrustPath;
  *
  * The library exposes its option/response objects through typed serializers, so
  * the only `string`→object boundary is the client-supplied JSON, which is fed
- * straight to the serializer and never read as raw `mixed`.
+ * straight to the serializer and never read as an untyped value.
+ *
+ * Neither ceremony may run in a cross-origin iframe ([SPK-03]): the relying
+ * party expects none and configures no top-origin validator, so client data
+ * that reports one is refused before the library's checks run.
  */
-final class WebAuthnLibAdapter implements WebAuthnVerifierInterface
+final readonly class WebAuthnLibAdapter implements WebAuthnVerifierInterface
 {
+    /**
+     * The message of the refusal of a ceremony that ran in a cross-origin iframe,
+     * which this relying party does not expect (see {@see self::ranInACrossOriginIframe()}).
+     */
+    private const string CROSS_ORIGIN_REFUSED = 'WebAuthn ceremony refused: it ran in a cross-origin iframe.';
+
     /**
      * COSE algorithm identifier for ECDSA over P-256 with SHA-256 (ES256),
      * the mandatory-to-implement passkey algorithm (IANA COSE registry, RFC 9053).
@@ -188,6 +198,9 @@ final class WebAuthnLibAdapter implements WebAuthnVerifierInterface
                     'The client response is not a WebAuthn attestation (registration) response.',
                 );
             }
+            if (self::ranInACrossOriginIframe($response)) {
+                throw new InvalidWebAuthnRegistrationException(self::CROSS_ORIGIN_REFUSED);
+            }
 
             $record = $this->attestationValidator->check($response, $creationOptions, $this->relyingPartyId);
         } catch (InvalidWebAuthnRegistrationException $e) {
@@ -237,6 +250,10 @@ final class WebAuthnLibAdapter implements WebAuthnVerifierInterface
     }
 
     /**
+     * The user handle the client asserts is compared with the credential's once the signature holds. The library
+     * compares it before any cryptography: a client that asserts another one would then learn, from the time or the
+     * step of the refusal, whether the credential id is registered (CWE-208, {@see WebAuthnAuthenticator}).
+     *
      * @throws InvalidWebAuthnAssertionException When assertion verification fails.
      */
     #[\Override]
@@ -257,14 +274,24 @@ final class WebAuthnLibAdapter implements WebAuthnVerifierInterface
                     'The client response is not a WebAuthn assertion (login) response.',
                 );
             }
+            if (self::ranInACrossOriginIframe($response)) {
+                throw new InvalidWebAuthnAssertionException(self::CROSS_ORIGIN_REFUSED);
+            }
 
+            $asserted = $response->userHandle ?? '';
+            $userHandle = $asserted === '' ? $credential->userHandle() : $asserted;
             $verified = $this->assertionValidator->check(
-                $this->toCredentialRecord($credential),
+                $this->toCredentialRecord($credential, $userHandle),
                 $response,
                 $requestOptions,
                 $this->relyingPartyId,
-                $credential->userHandle(),
+                $userHandle,
             );
+            if (!hash_equals($credential->userHandle(), $userHandle)) {
+                throw new InvalidWebAuthnAssertionException(
+                    'The WebAuthn assertion names another user than the owner of the credential.',
+                );
+            }
         } catch (InvalidWebAuthnAssertionException $e) {
             throw $e;
         } catch (Throwable $e) {
@@ -272,6 +299,20 @@ final class WebAuthnLibAdapter implements WebAuthnVerifierInterface
         }
 
         return $verified->counter;
+    }
+
+    /**
+     * Whether the client data reports a ceremony run in an iframe that is not
+     * same-origin with its ancestors: `crossOrigin` set to true, or a
+     * `topOrigin`. A relying party that expects no such ceremony refuses both
+     * (Web Authentication Level 3, §7.1 steps 10 and 11, §7.2 steps 13 and 14).
+     * The library checks `crossOrigin` only when a `topOrigin` is present, so
+     * the adapter checks both itself.
+     */
+    private static function ranInACrossOriginIframe(
+        AuthenticatorAttestationResponse|AuthenticatorAssertionResponse $response,
+    ): bool {
+        return $response->clientDataJSON->crossOrigin || $response->clientDataJSON->topOrigin !== null;
     }
 
     /**
@@ -283,8 +324,9 @@ final class WebAuthnLibAdapter implements WebAuthnVerifierInterface
      * @throws \Symfony\Component\Serializer\Exception\ExceptionInterface When the
      *         library's serializer rejects the JSON shape.
      */
-    private function deserializeResponse(string $clientResponseJson): AuthenticatorAttestationResponse|AuthenticatorAssertionResponse
-    {
+    private function deserializeResponse(
+        string $clientResponseJson,
+    ): AuthenticatorAttestationResponse|AuthenticatorAssertionResponse {
         $credential = $this->serializer->deserialize($clientResponseJson, PublicKeyCredential::class, 'json');
 
         $response = $credential->response;
@@ -327,9 +369,11 @@ final class WebAuthnLibAdapter implements WebAuthnVerifierInterface
     }
 
     /**
+     * @param string $userHandle The handle the library's checks run with: the asserted one, compared afterwards.
+     *
      * @throws WebAuthnException When a stored credential field is not base64url.
      */
-    private function toCredentialRecord(RegisteredCredentialInterface $credential): CredentialRecord
+    private function toCredentialRecord(RegisteredCredentialInterface $credential, string $userHandle): CredentialRecord
     {
         return CredentialRecord::create(
             publicKeyCredentialId: $this->decode($credential->credentialId()),
@@ -339,7 +383,7 @@ final class WebAuthnLibAdapter implements WebAuthnVerifierInterface
             trustPath: EmptyTrustPath::create(),
             aaguid: new NilUuid(),
             credentialPublicKey: $this->decode($credential->publicKey()),
-            userHandle: $credential->userHandle(),
+            userHandle: $userHandle,
             counter: $credential->signCount(),
         );
     }

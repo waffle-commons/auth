@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Auth\Client;
 
+use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Message\RequestInterface;
 use Waffle\Commons\Contracts\Auth\CredentialsProviderInterface;
 
@@ -25,6 +26,8 @@ final class Credentials
 
     /**
      * @param list<CredentialsProviderInterface> $providers
+     *
+     * @throws ClientExceptionInterface A provider refused the request, or could not attach its credentials.
      */
     public static function applied(array $providers, RequestInterface $request): RequestInterface
     {

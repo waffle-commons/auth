@@ -14,11 +14,14 @@ use Waffle\Commons\Contracts\Auth\CredentialsProviderInterface;
  */
 final readonly class BasicCredentialsProvider implements CredentialsProviderInterface
 {
-    /** @var list<string> Host allow-list, normalized to lowercase. */
-    private array $allowedHosts;
+    /** The scheme + host + port gate (https only unless an entry opts a host into http). */
+    private HostAllowList $allowedHosts;
 
     /**
-     * @param list<string> $allowedHosts Host allow-list (matched case-insensitively).
+     * @param list<string> $allowedHosts Allow-list entries, `[http(s)://]host[:port]`
+     *                                   (see {@see HostAllowList}).
+     *
+     * @throws \InvalidArgumentException A malformed allow-list entry (fail-closed boot).
      */
     public function __construct(
         private string $username,
@@ -26,13 +29,17 @@ final readonly class BasicCredentialsProvider implements CredentialsProviderInte
         private string $password,
         array $allowedHosts,
     ) {
-        $this->allowedHosts = array_values(array_map(strtolower(...), $allowedHosts));
+        $this->allowedHosts = new HostAllowList($allowedHosts);
     }
 
+    /**
+     * @throws \Waffle\Commons\Auth\Exception\InsecureCredentialTransportException
+     *         A plain-HTTP request to a host allow-listed for https only.
+     */
     #[\Override]
     public function supports(RequestInterface $request): bool
     {
-        return in_array(strtolower($request->getUri()->getHost()), $this->allowedHosts, true);
+        return $this->allowedHosts->supports($request);
     }
 
     /**

@@ -6,6 +6,7 @@ namespace WaffleTests\Commons\Auth\Authenticator;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use Waffle\Commons\Auth\Authenticator\BasicAuthenticator;
+use Waffle\Commons\Auth\Exception\AuthenticationChallengeException;
 use Waffle\Commons\Auth\Exception\AuthenticationException;
 use Waffle\Commons\Contracts\Auth\Constant;
 use WaffleTests\Commons\Auth\AbstractTestCase;
@@ -88,6 +89,29 @@ final class BasicAuthenticatorTest extends AbstractTestCase
         $this->expectExceptionCode(401);
 
         $authenticator->authenticate(self::request('', 'secret'));
+    }
+
+    public function testTheSchemeMatchesCaseInsensitivelyWithOneOrMoreSpaces(): void
+    {
+        // D-012: RFC 9110 §11.1, the scheme name is case-insensitive, then one or more spaces.
+        $identity = new BasicAuthenticator(['ada' => 'secret'])->authenticate(new FakeServerRequest(headers: [
+            Constant::AUTHORIZATION_HEADER => 'bASIC  ' . base64_encode('ada:secret'),
+        ]));
+
+        self::assertSame('ada', $identity->subject);
+    }
+
+    public function testARejectionAnswersWithTheRealmsBasicChallenge(): void
+    {
+        $authenticator = new BasicAuthenticator(['ada' => 'secret'], realm: 'intranet');
+
+        try {
+            $authenticator->authenticate(self::request('ada', 'wrong'));
+            self::fail('The credentials were not rejected.');
+        } catch (AuthenticationChallengeException $rejected) {
+            self::assertSame('Basic realm="intranet", charset="UTF-8"', $rejected->challenge());
+            self::assertSame(401, $rejected->getCode());
+        }
     }
 
     private static function request(string $user, #[\SensitiveParameter] string $password): FakeServerRequest

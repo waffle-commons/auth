@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace WaffleTests\Commons\Auth\Helper;
 
 use OpenSSLAsymmetricKey;
-use Waffle\Commons\Auth\Codec\Base64Url;
+use Waffle\Commons\Utils\Codec\Base64Url;
 
 /** Mints real HS256/RS256 compact JWTs for hermetic validator tests. */
 final class JwtMinter
@@ -47,9 +47,9 @@ final class JwtMinter
     }
 
     /** Fresh 2048-bit RSA keypair: [privateKey, publicPem, modulusB64u, exponentB64u]. */
-    public static function rsaKeyPair(): RsaKeyPair
+    public static function rsaKeyPair(int $bits = 2_048): RsaKeyPair
     {
-        $key = openssl_pkey_new(['private_key_bits' => 2_048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        $key = openssl_pkey_new(['private_key_bits' => $bits, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
         assert($key !== false);
 
         $details = openssl_pkey_get_details($key);
@@ -75,6 +75,19 @@ final class JwtMinter
             modulus: Base64Url::encode($modulus),
             exponent: Base64Url::encode($exponent),
         );
+    }
+
+    /** The public PEM of a fresh P-256 key: valid, and not RSA. */
+    public static function ecPublicPem(): string
+    {
+        $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+        $details = $key === false ? false : openssl_pkey_get_details($key);
+        $pem = $details === false ? null : $details['key'] ?? null;
+        if ($pem === null) {
+            throw new \RuntimeException('OpenSSL cannot make the EC fixture key.');
+        }
+
+        return $pem;
     }
 
     /**

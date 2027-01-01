@@ -14,7 +14,7 @@ use Cose\Algorithm\Signature\ECDSA\ES256;
 use Cose\Key\Ec2Key;
 use Cose\Key\Key;
 use RuntimeException;
-use Waffle\Commons\Auth\Codec\Base64Url;
+use Waffle\Commons\Utils\Codec\Base64Url;
 
 use function base64_decode;
 use function strlen;
@@ -87,7 +87,10 @@ final class WebAuthnFixtureFactory
     /** @var non-empty-string Raw credential id bytes. */
     private string $credentialId;
 
-    public function __construct()
+    /**
+     * @param string $credentialId The raw id the fixture answers with; random when empty.
+     */
+    public function __construct(string $credentialId = '')
     {
         $this->privateScalar = self::decodeComponent(self::PRIVATE_SCALAR_B64);
         $this->publicX = self::decodeComponent(self::PUBLIC_X_B64);
@@ -96,7 +99,7 @@ final class WebAuthnFixtureFactory
         // matched by equality (never a field element), so it carries no
         // leading-zero/length determinism risk, and distinct ids let a single test
         // enrol more than one credential without collision.
-        $this->credentialId = random_bytes(32);
+        $this->credentialId = $credentialId === '' ? random_bytes(32) : $credentialId;
     }
 
     /** The credential id as the (base64url) value the repository would store. */
@@ -163,6 +166,7 @@ final class WebAuthnFixtureFactory
      *        the library's `CheckSignature` step rejects it (challenge/origin still valid).
      * @param string $userHandle  The wire user handle (raw, pre-base64url); a value not owned by
      *        the stored credential trips the user-handle binding check.
+     * @param string $userHandlePadding What follows the encoded handle: a correct padding is tolerated.
      */
     public function assertionResponseJson(
         string $challengeB64u,
@@ -171,6 +175,7 @@ final class WebAuthnFixtureFactory
         bool $userVerified = true,
         bool $corruptSignature = false,
         string $userHandle = self::USER_HANDLE,
+        string $userHandlePadding = '',
     ): string {
         $rpIdHash = hash('sha256', self::RP_ID, true);
         // flags: UP(0x01) always set; UV(0x04) only when the user was verified.
@@ -195,7 +200,7 @@ final class WebAuthnFixtureFactory
             'signature' => Base64Url::encode($signature),
             // The wire user handle is base64url-encoded; the library decodes it to
             // the raw handle that the stored credential keys on.
-            'userHandle' => Base64Url::encode($userHandle),
+            'userHandle' => Base64Url::encode($userHandle) . $userHandlePadding,
         ]);
     }
 
@@ -279,10 +284,6 @@ final class WebAuthnFixtureFactory
         $raw = base64_decode($b64, true);
         if ($raw === false || strlen($raw) !== 32) {
             throw new RuntimeException('Invalid fixed EC key component for the WebAuthn fixture.');
-        }
-
-        if ($raw === '') {
-            throw new RuntimeException('Empty fixed EC key component for the WebAuthn fixture.');
         }
 
         return $raw;

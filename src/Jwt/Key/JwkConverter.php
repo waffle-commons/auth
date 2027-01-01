@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Auth\Jwt\Key;
 
-use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\Exception\InvalidTokenException;
+use Waffle\Commons\Utils\Codec\Base64Url;
 
 /**
  * Converts an RSA JSON Web Key (`kty: RSA`, RFC 7517) into a PEM

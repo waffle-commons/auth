@@ -12,8 +12,8 @@ namespace Waffle\Commons\Auth\Jwt;
 final readonly class JwtParts
 {
     /**
-     * @param array<string, mixed> $header    Decoded JOSE header.
-     * @param array<string, mixed> $claims    Decoded claims set.
+     * @param array<string, scalar|array|null> $header    Decoded JOSE header.
+     * @param array<string, scalar|array|null> $claims    Decoded claims set.
      * @param string               $signature Raw (binary) signature bytes.
      * @param string               $signingInput `base64url(header).base64url(payload)` as received.
      */

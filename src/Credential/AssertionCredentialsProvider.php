@@ -19,30 +19,50 @@ use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
  *
  * Anonymous context ⇒ no header (anonymous proxying). Existing header ⇒
  * left untouched. Unlisted host ⇒ not supported (credentials never leak).
+ *
+ * IP binding across a hop: the receiver checks `iph` against the peer IT sees
+ * (`REMOTE_ADDR`), which for a service-to-service call is this sender, not the
+ * end user. By default `iph` binds the client IP recorded in the
+ * SecurityContext, which only matches when the receiver's web server restores
+ * that address from a trusted forwarded header. Set `$peerIp` to the address
+ * the receiver observes for this sender (its egress IP, e.g. the pod IP) to
+ * bind the assertion to that hop instead: a stolen header then only verifies
+ * when replayed from the sender's own address.
  */
 final readonly class AssertionCredentialsProvider implements CredentialsProviderInterface
 {
-    /** @var list<string> Host allow-list, normalized to lowercase. */
-    private array $allowedHosts;
+    /** The scheme + host + port gate (https only unless an entry opts a host into http). */
+    private HostAllowList $allowedHosts;
 
     /**
-     * @param list<string> $allowedHosts Host allow-list (matched case-insensitively).
+     * @param list<string> $allowedHosts Allow-list entries, `[http(s)://]host[:port]`
+     *                                   (see {@see HostAllowList}).
      * @param string|null  $tenant       Tenant/organisation id stamped into
      *                                   every assertion (`ten`), when used.
+     * @param string|null  $peerIp       The address the receiver sees for this
+     *                                   sender; when set, `iph` binds it instead
+     *                                   of the context's client IP.
+     *
+     * @throws \InvalidArgumentException A malformed allow-list entry (fail-closed boot).
      */
     public function __construct(
         private AssertionSignerInterface $signer,
         private SecurityContextInterface $context,
         array $allowedHosts,
         private ?string $tenant = null,
+        private ?string $peerIp = null,
     ) {
-        $this->allowedHosts = array_values(array_map(strtolower(...), $allowedHosts));
+        $this->allowedHosts = new HostAllowList($allowedHosts);
     }
 
+    /**
+     * @throws \Waffle\Commons\Auth\Exception\InsecureCredentialTransportException
+     *         A plain-HTTP request to a host allow-listed for https only.
+     */
     #[\Override]
     public function supports(RequestInterface $request): bool
     {
-        return in_array(strtolower($request->getUri()->getHost()), $this->allowedHosts, true);
+        return $this->allowedHosts->supports($request);
     }
 
     /**
@@ -58,7 +78,7 @@ final readonly class AssertionCredentialsProvider implements CredentialsProvider
         }
 
         $identity = $this->context->getIdentity();
-        $clientIp = $this->context->getClientIp();
+        $clientIp = $this->peerIp ?? $this->context->getClientIp();
         if ($identity === null || $clientIp === null || $clientIp === '') {
             return $request;
         }

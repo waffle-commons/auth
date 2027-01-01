@@ -61,13 +61,13 @@ final class UserIdentity implements UserIdentityInterface
     /**
      * Scheme-specific extra claims (token claims, provider profile fields).
      *
-     * @var array<string, mixed>
+     * @var array<string, scalar|array|null>
      */
     public private(set) array $claims;
 
     /**
      * @param list<string>         $roles
-     * @param array<string, mixed> $claims
+     * @param array<string, scalar|array|null> $claims
      *
      * @throws InvalidArgumentException Any identity-schema violation.
      */

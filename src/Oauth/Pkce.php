@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Auth\Oauth;
 
-use Waffle\Commons\Auth\Codec\Base64Url;
+use Waffle\Commons\Utils\Codec\Base64Url;
 
 /**
  * PKCE helpers (RFC 7636, RFC-021 §4.5). Only the S256 challenge method is

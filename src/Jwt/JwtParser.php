@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Waffle\Commons\Auth\Jwt;
 
 use JsonException;
-use Waffle\Commons\Auth\Codec\Base64Url;
 use Waffle\Commons\Auth\Exception\InvalidTokenException;
+use Waffle\Commons\Utils\Codec\Base64Url;
 
 /**
  * Structural JWS compact parser (RFC 7515, RFC-021 §4.4).
@@ -47,7 +47,7 @@ final readonly class JwtParser
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<string, scalar|array|null>
      *
      * @throws InvalidTokenException Malformed base64url/JSON segment.
      */
@@ -68,7 +68,7 @@ final readonly class JwtParser
             throw new InvalidTokenException(sprintf('Token %s segment must decode to a JSON object.', $name));
         }
 
-        /** @var array<string, mixed> $decoded */
+        /** @var array<string, scalar|array|null> $decoded */
         return $decoded;
     }
 }

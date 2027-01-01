@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Auth\Oauth;
 
-use IgorPhp\IgorBundle\Attribute\WorkerSafe;
 use JsonException;
 use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
@@ -28,19 +27,26 @@ final readonly class OidcDiscovery implements DiscoveryInterface
         private int $cacheTtl = 3_600,
     ) {}
 
+    /**
+     * @throws OauthException A non-https issuer, an unreachable or malformed
+     *         document, or an issuer mismatch.
+     */
     #[\Override]
-    #[WorkerSafe(
-        reason: 'caches the provider public discovery document in the injected PSR-16 store (shared and TTL-bound by design); no worker memory is mutated',
-    )]
     public function discover(string $issuer): ProviderMetadataInterface
     {
         $normalizedIssuer = rtrim($issuer, '/');
+        if (!SecureUrl::isSecure($normalizedIssuer)) {
+            // The discovery document names the token endpoint and the JWKS URI:
+            // fetched in clear text, an on-path attacker could substitute both.
+            throw new OauthException('OIDC discovery requires an https issuer (plain HTTP only to a loopback host).');
+        }
+
         $cacheKey = 'waffle.auth.oidc.' . hash('sha256', $normalizedIssuer);
 
         try {
             $cached = $this->cache->get($cacheKey);
             if (is_array($cached)) {
-                /** @var array<string, mixed> $cached */
+                /** @var array<string, scalar|array|null> $cached */
                 return $this->metadataFrom($cached, $normalizedIssuer);
             }
 
@@ -56,7 +62,7 @@ final readonly class OidcDiscovery implements DiscoveryInterface
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<string, scalar|array|null>
      *
      * @throws OauthException Unreachable or malformed discovery document.
      */
@@ -82,12 +88,12 @@ final readonly class OidcDiscovery implements DiscoveryInterface
             throw new OauthException('OIDC discovery document must be a JSON object.');
         }
 
-        /** @var array<string, mixed> $document */
+        /** @var array<string, scalar|array|null> $document */
         return $document;
     }
 
     /**
-     * @param array<string, mixed> $document
+     * @param array<string, scalar|array|null> $document
      *
      * @throws OauthException Missing mandatory members or issuer mismatch.
      */
@@ -117,7 +123,10 @@ final readonly class OidcDiscovery implements DiscoveryInterface
                 userinfoEndpoint: is_string($userinfo) ? $userinfo : null,
             );
         } catch (\InvalidArgumentException $e) {
-            throw new OauthException('OIDC discovery document carries empty mandatory members.', previous: $e);
+            throw new OauthException(
+                'OIDC discovery document carries empty mandatory members or non-https URLs.',
+                previous: $e,
+            );
         }
     }
 }

@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace WaffleTests\Commons\Auth\Credential;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use Psr\Http\Client\ClientExceptionInterface;
 use Waffle\Commons\Auth\Credential\ClientCredentialsProvider;
+use Waffle\Commons\Auth\Exception\ClientCredentialsException;
+use Waffle\Commons\Auth\Exception\OauthException;
 use Waffle\Commons\Auth\Oauth\OauthClient;
 use Waffle\Commons\Auth\Oauth\OauthConfig;
 use Waffle\Commons\Auth\Oauth\ProviderMetadata;
 use Waffle\Commons\Contracts\Auth\Constant;
+use Waffle\Commons\Contracts\Auth\Exception\OauthExceptionInterface;
 use WaffleTests\Commons\Auth\AbstractTestCase;
 use WaffleTests\Commons\Auth\Helper\FakeCache;
 use WaffleTests\Commons\Auth\Helper\FakeFactories;
@@ -19,6 +23,7 @@ use WaffleTests\Commons\Auth\Helper\FakeResponse;
 use WaffleTests\Commons\Auth\Helper\FakeUri;
 
 #[CoversClass(ClientCredentialsProvider::class)]
+#[CoversClass(ClientCredentialsException::class)]
 final class ClientCredentialsProviderTest extends AbstractTestCase
 {
     public function testAcquiresCachesAndReusesTheServiceToken(): void
@@ -99,10 +104,17 @@ final class ClientCredentialsProviderTest extends AbstractTestCase
             allowedHosts: ['api.example.test'],
         );
 
-        $this->expectException(\Waffle\Commons\Auth\Exception\OauthException::class);
-        $this->expectExceptionMessage('cache');
-
-        $provider->apply(new FakeRequest(uri: new FakeUri(host: 'api.example.test')));
+        try {
+            $provider->apply(new FakeRequest(uri: new FakeUri(host: 'api.example.test')));
+            self::fail('The cache failure was not thrown.');
+        } catch (ClientCredentialsException $failure) {
+            // D-013: an OAuth failure that crosses sendRequest() and settleRequests() as a PSR-18 one.
+            self::assertInstanceOf(OauthExceptionInterface::class, $failure);
+            self::assertInstanceOf(ClientExceptionInterface::class, $failure);
+            self::assertStringContainsString('cache', $failure->getMessage());
+            self::assertSame(502, $failure->getCode());
+            self::assertInstanceOf(OauthException::class, $failure->getPrevious());
+        }
     }
 
     private function oauth(FakeHttpClient $http): OauthClient
