@@ -21,7 +21,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - `Codec\Base64Url::encode()` and `decode()`, with their class: use utils' `Codec\Base64Url`, which they delegate to. Removed in 1.0.0-RC1.
 
 ### Security
-- `web-auth/webauthn-lib` 5.3.18 (GHSA-3m9m-888v-4275: an `x5c` sent as a CBOR map bypassed attestation chain validation); the floor is now `^5.3.18`. The lock also takes `spomky-labs/cbor-php` 3.5.0 and `spomky-labs/pki-framework` 1.6.4, which fix the advisories published on 2026-12-05 (memory exhaustion in CBOR decoding, and the name, path and policy checks of certificate chains).
+- `web-auth/webauthn-lib` 5.3.18 (GHSA-3m9m-888v-4275: an `x5c` sent as a CBOR map bypassed attestation chain validation); the floor is now `^5.3.18`. The lock also takes `spomky-labs/cbor-php` 3.5.2 and `spomky-labs/pki-framework` 1.6.4, which fix the advisories published on 2026-12-05 (memory exhaustion in CBOR decoding, and the name, path and policy checks of certificate chains) and on 2026-12-31 (GHSA-g5f9-xc77-6mhq: maps nested through their keys make CBOR decoding take seconds and exhaust memory).
 - S-A01-01.
 - S-B1-02 (MEDIUM, queue).
 - S-B1-07 (LOW, queue).
